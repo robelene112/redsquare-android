@@ -36,15 +36,21 @@ class StoreRentalPaymentPreviewTest {
                 ui.onNodeWithText("Pay with ${item.get("ticker").asString}").assertExists()
             if (web3) ui.onAllNodesWithText("Pay with BTC").assertCountEquals(0)
             ui.onNodeWithText("Pay with $ticker").performScrollTo().performClick()
-            ui.waitUntil(15_000) { ui.onAllNodesWithText("Estimated payment: ${if (web3) "3.75" else "0.002751"} $ticker").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
-            ui.onNodeWithText("Estimated payment: ${if (web3) "3.75" else "0.002751"} $ticker").performScrollTo().assertIsDisplayed()
+            val amount = if (web3) "3.75" else "0.002751"
+            val estimate = ui.onNode(hasText("Estimated payment: $amount $ticker") and hasAnyAncestor(isDialog()))
+            // The review can publish its text before the new sheet's scroll bounds are ready.
+            ui.waitUntil(15_000) {
+                estimate.isDisplayed() || runCatching { estimate.performScrollTo().isDisplayed() }.getOrDefault(false)
+            }
+            estimate.assertIsDisplayed()
+            captureNativeScreen(File(scene.evidence, "$capturePrefix-native-estimate.png"))
             val metadata = advertised.single { it.get("ticker").asString == ticker }
             val network = provider.chains.getAsJsonObject(metadata.get("chain_id").asString).getAsJsonObject("data").get("name").asString
             ui.onNodeWithText("Network: $network").performScrollTo().assertIsDisplayed()
             ui.onNodeWithText("Create payment instructions").performScrollTo().performClick()
             waitForSystemPin(device); assertEquals(0, provider.reservations); enterRealSystemPin(device)
-            ui.waitUntil(25_000) { ui.onAllNodesWithText("Payment: ${if (web3) "3.75" else "0.002751"} $ticker").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
-            ui.onNodeWithText("Payment: ${if (web3) "3.75" else "0.002751"} $ticker").performScrollTo().assertIsDisplayed()
+            ui.waitUntil(25_000) { ui.onAllNodesWithText("Payment: $amount $ticker").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
+            ui.onNodeWithText("Payment: $amount $ticker").performScrollTo().assertIsDisplayed()
             assertEquals(1, provider.reservations); assertTrue(scene.node.peer.transactions.isEmpty())
             captureNativeScreen(File(scene.evidence, "$capturePrefix-native-instructions.png"))
             scene.node.phase = OwnedStorePurchaseFixture.Phase.DELIVERED
