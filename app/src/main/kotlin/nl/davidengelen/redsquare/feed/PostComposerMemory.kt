@@ -55,8 +55,8 @@ internal class PostImagePickerState(private val state: SavedStateHandle) : ViewM
         selection = uris.takeIf { it.isNotEmpty() }?.let { Selection(session, it.toList()) }
     }
 
-    fun consume(current: Selection): Boolean {
-        if (selection !== current) return false
+    fun consume(session: String, current: Selection): Boolean {
+        if (current.session != session || selection !== current) return false
         selection = null
         return true
     }

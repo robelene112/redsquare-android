@@ -118,7 +118,7 @@ internal fun PostComposerScreen(wallet: SaitoWallet, endpoint: String, backend: 
         }
     }
     LaunchedEffect(pickerSession, returned) {
-        if (returned != null && picker.consume(returned) && returned.session == pickerSession) {
+        if (returned != null && picker.consume(pickerSession, returned)) {
             memory.imagePreparation.select(returned.uris)
         }
     }

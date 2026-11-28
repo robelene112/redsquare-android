@@ -130,6 +130,16 @@ class ImagePreviewTest {
     }
 
     @Test fun systemImagePickerReturnsAnOwnedSyntheticImageToTheDraft() {
+        instrumentation.runOnMainSync {
+            val picker = nl.davidengelen.redsquare.feed.PostImagePickerState(androidx.lifecycle.SavedStateHandle())
+            picker.launch("original-draft") {}
+            picker.receive(listOf(android.net.Uri.parse("content://owned-fixture/image")))
+            val returned = requireNotNull(picker.selection)
+            assertFalse(picker.consume("another-draft", returned))
+            assertSame(returned, picker.selection)
+            assertTrue(picker.consume("original-draft", returned))
+            assertNull(picker.selection)
+        }
         val fixture = instrumentation.context.assets.open("native-images-reference.json").bufferedReader()
             .use { JsonParser.parseReader(it).asJsonObject }
         val name = "redsquare-system-picker-reference.png"
@@ -285,10 +295,13 @@ class ImagePreviewTest {
                                     nl.davidengelen.redsquare.feed.PostComposerMemory::class.java]
                                 val selected = memory.imagePreparation.pending
                                 val result = selected?.result
+                                val picker = current.postImagePicker
                                 val diagnostic = com.google.gson.JsonObject().apply {
                                     addProperty("lifecycle", current.lifecycle.currentState.name)
                                     addProperty("orientation", current.resources.configuration.orientation)
                                     addProperty("expectedTextMatches", memory.text == "Keep picker selection across rotation")
+                                    addProperty("pickerAwaitingResult", picker.pickingFor.value != null)
+                                    addProperty("pickerReturnedUris", picker.selection?.uris?.size ?: 0)
                                     addProperty("selectedUris", selected?.uris?.size ?: 0)
                                     addProperty("preparing", memory.imagePreparation.preparing)
                                     addProperty("failed", memory.imagePreparation.failed)
