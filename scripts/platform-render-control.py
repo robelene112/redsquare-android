@@ -64,11 +64,14 @@ def main():
     serial = adb('get-serialno').decode().strip()
     if not serial.startswith('emulator-') or shell('getprop', 'ro.build.version.sdk').strip() != '37':
         raise RuntimeError('An isolated Android 17 emulator is required')
-    if shell('pm', 'list', 'packages', '-s', PACKAGE).strip() != f'package:{PACKAGE}':
+    output.mkdir(parents=True)
+    # Package Manager's filter is a substring and also lists Settings Intelligence.
+    system_packages = shell('pm', 'list', 'packages', '-f', '-s', PACKAGE).splitlines()
+    (output / 'matching-system-packages.txt').write_text('\n'.join(system_packages) + '\n')
+    if not any(line.startswith('package:/') and line.endswith(f'={PACKAGE}') for line in system_packages):
         raise RuntimeError('Settings must come from the system image')
     if shell('pm', 'list', 'packages', 'nl.davidengelen.redsquare').strip():
         raise RuntimeError('The control must run without a Red Square installation')
-    output.mkdir(parents=True)
     for setting in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
         shell('settings', 'put', 'global', setting, '1')
     shell('wm', 'size', '824x1836')
