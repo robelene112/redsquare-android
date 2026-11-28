@@ -355,6 +355,8 @@ class WalletImportPreviewTest {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("balanceApiUrl", "http://127.0.0.1:1/balance/")
                 .putExtra("feedDisabled", true)
                 .putExtra("balanceApiUrl", "http://127.0.0.1:${server.port}/balance/")).use { scenario ->
+                val originalActivity = AtomicReference<MainActivity>()
+                scenario.onActivity { originalActivity.set(it) }
                 withFailureCapture({
                     val evidence = File(context.cacheDir, "wallet-import-evidence")
                     cleanupAfterTest(null,
@@ -409,6 +411,13 @@ class WalletImportPreviewTest {
                     parentRemaining()
                     ui.waitUntil(parentRemaining()) { ui.onNodeWithText("Node: saito.davidengelen.nl").isDisplayed() }
                     ui.onNodeWithText("Node: saito.davidengelen.nl").assertIsDisplayed()
+                    scenario.onActivity { returned ->
+                        assertTrue("The original Activity renders again after the system windows close", returned === originalActivity.get())
+                        val insets = requireNotNull(androidx.core.view.ViewCompat.getRootWindowInsets(returned.window.decorView))
+                        val ime = androidx.core.view.WindowInsetsCompat.Type.ime()
+                        assertFalse(insets.isVisible(ime))
+                        assertEquals(0, insets.getInsets(ime).bottom)
+                    }
                     parentRemaining()
                     captureNativeScreen(File(context.cacheDir, "wallet-import-evidence/activation-owner-feed-visible.png"))
                     scenario.recreate()
