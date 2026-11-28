@@ -11,6 +11,15 @@ if [[ "${SPACES_SCALE_SMOKE:-false}" == true && "${SPACES_SCALE_FULL:-false}" ==
 fi
 if [[ "$platform_render_control" == false && ! -f "$artifact" ]]; then echo 'Build the diagnostic APK first' >&2; exit 2; fi
 evidence="$repo_dir/.scratch/device-evidence/api-$TEST_DEVICE_API"
+gpu_mode=swiftshader_indirect
+if [[ "$platform_render_control" == true && -n "${PLATFORM_RENDER_SLOT:-}" ]]; then
+    case "$PLATFORM_RENDER_SLOT:$PLATFORM_RENDER_GPU" in
+        reference:swiftshader_indirect|current:swiftshader|current-repeat:swiftshader|reference-repeat:swiftshader_indirect) ;;
+        *) echo 'Unknown paired platform control' >&2; exit 2 ;;
+    esac
+    evidence="$evidence-$PLATFORM_RENDER_SLOT"
+    gpu_mode="$PLATFORM_RENDER_GPU"
+fi
 mkdir -p "$evidence"
 emulator_log="$evidence/emulator.log"
 if [[ "$TEST_DEVICE_API" == 29 ]]; then
@@ -77,11 +86,16 @@ if [[ "${TEST_SCOPE:-full}" == full || "${TEST_SCOPE:-full}" == talk* ]]; then
     if [[ "${TEST_SCOPE:-full}" == talk-camera-single* ]]; then camera_args=(-camera-back emulated -camera-front none); fi
     printf '%s\n' "${camera_args[*]}" > "$evidence/emulator-cameras.txt"
 fi
+printf '%s\n' "$gpu_mode" > "$evidence/emulator-gpu-mode.txt"
 emulator -avd redsquare-proof "${camera_args[@]}" -accel "$acceleration" -no-window -no-audio -no-snapshot \
-    -no-boot-anim -gpu swiftshader_indirect -feature -Vulkan -cores "$test_cores" -memory "$test_memory" \
+    -no-boot-anim -gpu "$gpu_mode" -feature -Vulkan -cores "$test_cores" -memory "$test_memory" \
     > "$emulator_log" 2>&1 &
 emulator_pid=$!
-trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+if [[ "$platform_render_control" == true ]]; then
+    trap 'kill "$emulator_pid" 2>/dev/null || true; wait "$emulator_pid" 2>/dev/null || true' EXIT
+else
+    trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+fi
 adb start-server
 for ((attempt=0; attempt<120; attempt++)); do
     if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi

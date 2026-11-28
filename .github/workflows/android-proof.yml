@@ -438,7 +438,12 @@ jobs:
           TEST_PUBLIC_SIGNED_UPDATE: '1'
           TEST_PUBLIC_FEED_READ: ${{ (startsWith(inputs.scope, 'full') || inputs.public_feed_read) && '1' || '0' }}
           TEST_PUBLIC_VIDEO_REFERENCE: ${{ inputs.public_video_reference && '1' || '0' }}
-        run: scripts/ci-android-device 37.0
+        run: |
+          if [[ "$SPACES_SCALE_SMOKE" == true && "$SPACES_SCALE_FULL" == false && -z "$SPACES_SCALE_COMPARE" ]]; then
+            python3 scripts/platform-render-pair.py
+          else
+            scripts/ci-android-device 37.0
+          fi
       - name: Retain verification evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

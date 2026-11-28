@@ -19,7 +19,13 @@ esac
 export TEST_DEVICE_API="$1" TEST_SYSTEM_IMAGE="$system_image" TEST_PAGE_SIZE="$page_size"
 device_directory="api-$1"
 if [[ "$page_size" == 16384 ]]; then device_directory+="-16kb"; fi
-export ANDROID_USER_HOME="$repo_dir/.scratch/android-devices/$device_directory"
+if [[ -n "${PLATFORM_RENDER_SLOT:-}" ]]; then
+    [[ "${SPACES_SCALE_SMOKE:-false}" == true && "${SPACES_SCALE_FULL:-false}" == false && -z "${SPACES_SCALE_COMPARE:-}" ]]
+    [[ "$1" == 37.0 && "$page_size" == default && -d "$PLATFORM_RENDER_HOME" ]]
+    export ANDROID_USER_HOME="$PLATFORM_RENDER_HOME"
+else
+    export ANDROID_USER_HOME="$repo_dir/.scratch/android-devices/$device_directory"
+fi
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
