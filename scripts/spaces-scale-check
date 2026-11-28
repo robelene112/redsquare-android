@@ -43,9 +43,15 @@ baseline = repo / 'docs/quality/SPACES_SCALE_REFERENCE.json'
 def adb(*parts, timeout=25):
     return subprocess.run(['adb', *parts], check=True, capture_output=True, timeout=timeout).stdout
 
+def stream_sha256(content):
+    digest = hashlib.sha256()
+    while chunk := content.read(1024 * 1024):
+        digest.update(chunk)
+    return digest.hexdigest()
+
 def sha(path):
     with path.open('rb') as content:
-        return hashlib.file_digest(content, 'sha256').hexdigest()
+        return stream_sha256(content)
 
 if not adb('get-serialno').decode().strip().startswith('emulator-'):
     raise RuntimeError('Scale proof requires a disposable emulator')
@@ -174,7 +180,7 @@ with host_dir as temporary, (evidence / 'host.log').open('wb') as host_log:
                     rule = installed.getinfo(rules_path)
                     with installed.open(rule) as profile:
                         summary['packagedArtProfile'] = {'bytes': rule.file_size,
-                                                         'sha256': hashlib.file_digest(profile, 'sha256').hexdigest()}
+                                                         'sha256': stream_sha256(profile)}
             def capture_art_status(stage):
                 dexopt = adb('shell', 'dumpsys', 'package', 'dexopt').decode()
                 status = re.search(rf'^\s*\[{re.escape(package)}\]\s*\n(.*?)(?=^\s*\[|\Z)', dexopt, re.M | re.S)

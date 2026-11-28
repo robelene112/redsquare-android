@@ -110,8 +110,11 @@ import xml.etree.ElementTree as ET
 directory, code, name, repo, application_id, variant, artifact_format, checked_apk = sys.argv[1:]
 artifact = Path(directory)
 def sha256(path):
+    digest = hashlib.sha256()
     with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 fingerprint = re.search(r'certificate SHA-256 digest: ([0-9a-f]+)', (artifact / 'signature.txt').read_text())
 if not fingerprint:
