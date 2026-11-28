@@ -288,26 +288,31 @@ observes two socket upgrades without recording the wallet handshake before
 the worker retries. A focused comparison is checking the local signed-handshake
 write boundary. The failed parent supplies no complete regression acceptance.
 
-The [frozen scale run at 40dce8a3c](https://github.com/robelene112/redsquare-android/actions/runs/46179268908)
-records 26.16% warm misses and a 1,062ms cold frame. The [bounded Compose prefetch run at 924cbba1e](https://github.com/robelene112/redsquare-android/actions/runs/46185386408)
-records 8.71% warm misses and an 850ms cold frame. Both miss the unchanged 5%
-and 700ms limits. The latter observed 48.36ms p95 reaction feedback, 0.86px of
-unexplained anchor displacement and 100 foreground and 100 stopped cycles.
-Its cold trace attributes the longest stall to the emulator's first draw,
-including shader compilation and buffer submission. Separate runs do not
-isolate a cause for the timing difference. The [four-install comparison](https://github.com/robelene112/redsquare-android/actions/runs/46183230295)
-shows a repeatable warm-scroll benefit from prefetch. ART remained in verify
-mode in all four installations.
+Frozen run 40dce8a3c records 26.16% warm misses and a 1,062ms cold frame.
+Bounded Compose prefetch at 924cbba1e records 8.71% warm misses, an 850ms cold
+frame and a 969ms full-trace maximum. Both exceed the 5% and 700ms limits.
+The latter records 48.36ms p95 reaction feedback, 0.86px of unexplained anchor
+displacement and 100 foreground and 100 stopped cycles. Its cold trace shows
+shader compilation and buffer submission during the emulator's first draw.
+In the warm scroll, the main thread spends a mean 8.74ms on observed missed
+frames and 4.04ms on frames within budget across all 804 matched samples.
+The separate four-install comparison shows a repeatable warm-scroll benefit
+from prefetch. Android reports ART verify mode in all four installations.
+[First frozen run](https://github.com/robelene112/redsquare-android/actions/runs/46179268908),
+[Prefetch frozen run](https://github.com/robelene112/redsquare-android/actions/runs/46185386408),
+[Four-install comparison](https://github.com/robelene112/redsquare-android/actions/runs/46183230295).
 
-The [full Android 17 run at 40dce8a3c](https://github.com/robelene112/redsquare-android/actions/runs/46179374233)
-provides all 923 catalogue identities and 280 native archive paths. Its paired
-Android 10 Wallet partition retained the imported identity and found a blank
-focused parent window. The focus refresh passed all seven focused wallet import
-checks on [Android 10](https://github.com/robelene112/redsquare-android/actions/runs/46185467913)
-and [Android 17](https://github.com/robelene112/redsquare-android/actions/runs/46185467871).
-The current prefetch candidate gates active author discovery on the measured
-message viewport. Its [frozen scale run](https://github.com/robelene112/redsquare-android/actions/runs/46188211685)
-and complete Android regression runs determine the next release checkpoint.
+The full Android 17 run at 40dce8a3c provides all 923 catalogue identities and
+280 native archive paths. The matching Android 10 Wallet partition retained
+the imported identity and found a blank focused parent window. The combined
+candidate passes all seven wallet import checks on each Android version,
+including visibility of the original Activity and its settled keyboard insets.
+Its prefetch starts active author discovery only when a message enters the
+measured viewport. The frozen scale and complete regressions remain the next
+release checkpoint. [Full Android 17](https://github.com/robelene112/redsquare-android/actions/runs/46179374233),
+[Android 10 wallet](https://github.com/robelene112/redsquare-android/actions/runs/46188211675),
+[Android 17 wallet](https://github.com/robelene112/redsquare-android/actions/runs/46188211684),
+[Candidate scale](https://github.com/robelene112/redsquare-android/actions/runs/46188211685).
 
 The [compact exact-reply run](https://github.com/robelene112/redsquare-android/actions/runs/45669562341)
 confirms that both lines of the reply body fit the 320dp conversation at
