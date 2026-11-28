@@ -48,15 +48,13 @@ internal fun ProfileAvatarScope(wallet: SaitoWallet?, backend: SaitoBackend?, en
 /** Unverified editor previews continue using ProfileImage and never enter this shared source. */
 @Composable
 internal fun ProfileAvatar(author: String, modifier: Modifier, verified: SaitoProfile? = null,
-    showRetry: Boolean = false, cachedOnly: Boolean = false, observe: Boolean = true) {
+    showRetry: Boolean = false, cachedOnly: Boolean = false) {
     val avatars = LocalProfileAvatars.current
-    if (observe) {
-        DisposableEffect(avatars, author, cachedOnly) {
-            avatars?.show(author, !cachedOnly)
-            onDispose { avatars?.hide(author) }
-        }
-        LaunchedEffect(avatars, verified) { verified?.let { avatars?.observe(it) } }
+    DisposableEffect(avatars, author, cachedOnly) {
+        avatars?.show(author, !cachedOnly)
+        onDispose { avatars?.hide(author) }
     }
+    LaunchedEffect(avatars, verified) { verified?.let { avatars?.observe(it) } }
     val state = avatars?.pictures?.get(author)
     val picture = state?.bitmap
     val label = stringResource(if (picture != null) R.string.profile_picture else R.string.profile_generated_picture)

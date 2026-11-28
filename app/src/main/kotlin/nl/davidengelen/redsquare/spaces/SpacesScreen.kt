@@ -797,22 +797,11 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 EarlierSpaceMessages(account::olderMessages, !state.working, Modifier.fillMaxWidth())
                             }
                             items(state.messages, key = { it.id }) { message ->
-                                // The lazy cache can compose a row before it is placed in this viewport.
-                                val observeAuthor by remember(list, message.id) {
-                                    derivedStateOf {
-                                        val layout = list.layoutInfo
-                                        layout.visibleItemsInfo.any { item ->
-                                            item.key == message.id && item.offset < layout.viewportEndOffset &&
-                                                item.offset + item.size > layout.viewportStartOffset
-                                        }
-                                    }
-                                }
                                 val accepted = !message.pending && !message.rejected && !message.cancelled
                                 val own = message.author == account.ownerKey
                                 val requestedBody = state.scrollToMessage?.takeIf { it.showBody }?.id
                                 val showBody = message.id == (requestedBody ?: initialThreadBody?.takeIf { initialPage })
                                 MessageRow(message, state.draft.isEmpty() && !state.working,
-                                    observeAuthor = observeAuthor,
                                     bodyModifier = if (showBody) Modifier.bringIntoViewRequester(messageBody) else Modifier,
                                     restore = { account.restoreUnsentDraft(message.id) },
                                     reply = if (accepted && threadParent == null && (!message.deleted || message.replyCount > 0))
@@ -1294,11 +1283,11 @@ private fun EarlierSpaceMessages(onClick: () -> Unit, enabled: Boolean, modifier
     }
 }
 
-@Composable private fun MessageRow(message: SpaceClient.Message, canRestore: Boolean, observeAuthor: Boolean, bodyModifier: Modifier, restore: () -> Unit,
+@Composable private fun MessageRow(message: SpaceClient.Message, canRestore: Boolean, bodyModifier: Modifier, restore: () -> Unit,
     reply: (() -> Unit)?, canEdit: Boolean, canRemove: Boolean, canReport: Boolean, canCopyLink: Boolean, canCancel: Boolean, openOverlay: (MessageOverlay) -> Unit,
     cancelChange: ((String, (Boolean) -> Unit) -> Unit)?, react: ((String) -> Unit)?, savingReaction: String?, working: Boolean) {
     val savedEdit = message.change?.takeIf { it.kind == SpaceClient.MessageChangeKind.EDIT }?.text
-    val name = registeredIdentity(message.author, observe = observeAuthor).name
+    val name = registeredIdentity(message.author).name
     val time = remember(message.createdAt) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(message.createdAt)) }
     val measuredBody = if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE) {
         val anchor = remember(message.id, message.text) { SpacesScaleMeasurement.anchorRow(message.id, message.text) }
@@ -1312,7 +1301,7 @@ private fun EarlierSpaceMessages(onClick: () -> Unit, enabled: Boolean, modifier
     } else bodyModifier
     var changeCancelTooLate by remember(message.change?.operationId) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().testTag("spaces-message"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        ProfileAvatar(message.author, Modifier.size(38.dp), observe = observeAuthor)
+        ProfileAvatar(message.author, Modifier.size(38.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
