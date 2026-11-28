@@ -391,7 +391,7 @@ class PostSubmissionPreviewTest {
                                 nl.davidengelen.redsquare.registry.RegisteredIdentityScope(wallet, endpoint, SaitoBackend.OWNER,
                                     directoryEndpoint = "http://127.0.0.1:1/names") {
                                     nl.davidengelen.redsquare.feed.PostComposerScreen(wallet, endpoint, SaitoBackend.OWNER,
-                                        androidx.compose.ui.Modifier.fillMaxSize(), recovery = separate,
+                                        androidx.compose.ui.Modifier.fillMaxSize(), editor = "completed-recovery-fixture", recovery = separate,
                                         onSubmitted = { submitted.incrementAndGet() }, onClose = { closed.incrementAndGet() })
                                 }
                             }
