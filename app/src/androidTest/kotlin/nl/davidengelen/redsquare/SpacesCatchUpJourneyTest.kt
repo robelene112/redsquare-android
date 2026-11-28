@@ -345,12 +345,22 @@ class SpacesCatchUpJourneyTest {
         launch(scenario.get("link").asString).use {
             withFailureCapture({ capture("author-viewport-failure") }) {
                 waitText("Viewport proof message 13")
+                list.performTouchInput { swipeDown(startY = height * .20f, endY = height * .80f, durationMillis = 400) }
+                val latest = context.getString(R.string.spaces_latest_messages)
+                ui.waitUntil(10_000) { ui.onNode(hasText(latest) and hasClickAction()).isDisplayed() }
                 list.performScrollToIndex(index + 2)
-                // A small real drag toward earlier rows lets the lazy cache prepare the near edge.
-                list.performTouchInput { swipeDown(startY = centerY, endY = centerY + height * .08f, durationMillis = 525) }
+                val neighbor = ui.onNodeWithText("Viewport proof message ${index + 1}")
+                // Scroll toward the unseen marker, stopping with its next neighbor visible.
+                repeat(4) {
+                    if (!neighbor.isDisplayed()) list.performTouchInput {
+                        swipeDown(startY = centerY, endY = centerY + height * .16f, durationMillis = 525)
+                    }
+                }
+                neighbor.assertIsDisplayed()
                 assertFalse(marker.isDisplayed())
                 val observeUntil = android.os.SystemClock.uptimeMillis() + 1_000
                 ui.waitUntil(4_000) { android.os.SystemClock.uptimeMillis() >= observeUntil }
+                neighbor.assertIsDisplayed()
                 assertFalse(marker.isDisplayed())
                 val hidden = request("author-queries")
                 assertEquals("An offscreen author must not load an avatar", 0, hidden.get("profile").asInt)

@@ -71,6 +71,9 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
         other.flush(readingSpace)
         other.refresh(readingSpace)
         val readingChannel = other.channels(readingSpace).single().id
+        sender.openPublic(readingSpace)
+        sender.joinPublic(readingSpace)
+        sender.flush(readingSpace)
         val markerIndex = 4
         SqliteClientFixture(root.resolve("catch-up-viewport-author.sqlite").toString()).use { store ->
             val author = SpaceClient(viewportAuthor, nodeUrl, authority, store, clock) { service.exchange(it.envelope()) }
