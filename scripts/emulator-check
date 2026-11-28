@@ -203,6 +203,29 @@ PY
         [[ "$platform_render_control" == true ]] || exit 2
         printf '%s\n' 'Stock Android Settings graphics diagnostic. No Red Square build or release acceptance.' > "$evidence/scope.txt"
         timeout 270 python3 "$repo_dir/scripts/platform-render-control.py" "$evidence/platform-render-control"
+        # Match the guest uptime of the measured cold application launch after
+        # the full signed fixture provision, with the same emulator still booted.
+        python3 - "$evidence" <<'PYCONTROL'
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+directory = Path(sys.argv[1])
+
+def uptime():
+    return float(subprocess.check_output(['adb', 'shell', 'cat', '/proc/uptime'], timeout=8).split()[0])
+
+observed = uptime()
+before = observed
+while observed < 1740:
+    time.sleep(min(25, 1740 - observed))
+    observed = uptime()
+(directory / 'platform-control-guest-uptime.txt').write_text(
+    f'early_complete_seconds={before}\naged_start_seconds={observed}\n'
+)
+PYCONTROL
+        timeout 270 python3 "$repo_dir/scripts/platform-render-control.py" "$evidence/platform-render-control-aged"
     fi
     exit 0
 fi

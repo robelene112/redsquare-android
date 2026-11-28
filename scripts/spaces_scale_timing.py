@@ -102,7 +102,7 @@ def capture_trace(adb, evidence, config, wait_for_duration=False):
     try:
         yield
     finally:
-        original_failure = sys.exception()
+        original_failure = sys.exc_info()[1]
         try:
             if not wait_for_duration or original_failure is not None:
                 subprocess.run(['adb', 'shell', 'kill', '-INT', pid], check=False, timeout=10)
