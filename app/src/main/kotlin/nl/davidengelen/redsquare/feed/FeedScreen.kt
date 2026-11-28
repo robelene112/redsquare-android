@@ -71,6 +71,7 @@ import nl.davidengelen.redsquare.ui.SingleOwnerReveal
 import nl.davidengelen.redsquare.ui.PrimaryDestination
 import nl.davidengelen.redsquare.R
 import nl.davidengelen.redsquare.saito.*
+import java.util.UUID
 
 private enum class FeedOverlay { QUEUE, AUTHOR_CHANGES, COMPOSER }
 
@@ -132,6 +133,8 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
     var pulledTopPost by remember { mutableStateOf<String?>(null) }
     var pullRefreshSucceeded by remember { mutableStateOf(false) }
     var composing by rememberSaveable { mutableStateOf(false) }
+    // The feed owns this visit even if the animated editor body is remounted.
+    val newPostEditor = if (composing) rememberSaveable { UUID.randomUUID().toString() } else null
     var reviewingQueue by rememberSaveable { mutableStateOf(false) }
     var reviewingChanges by rememberSaveable { mutableStateOf(false) }
     var reviewingChat by rememberSaveable { mutableStateOf(false) }
@@ -546,8 +549,8 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
             SavedAuthorActionsScreen(wallet, endpoint, backend, childModifier) { reviewingChanges = false; refresh++ }
             return@content
         }
-        if (!externalRoute && composing && wallet != null) {
-            PostComposerScreen(wallet, endpoint, backend, childModifier) { composing = false; refresh++ }
+        if (!externalRoute && newPostEditor != null && wallet != null) {
+            PostComposerScreen(wallet, endpoint, backend, childModifier, newPostEditor) { composing = false; refresh++ }
             return@content
         }
         when (val destination = navigation.lastOrNull()) {
@@ -611,7 +614,7 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
             }
             is BrowseDestination.Quote -> {
                 if (wallet != null) {
-                    PostComposerScreen(wallet, endpoint, backend, childModifier, quote = destination.post) { back(); refresh++ }
+                    PostComposerScreen(wallet, endpoint, backend, childModifier, destination.editor, quote = destination.post) { back(); refresh++ }
                     return@content
                 }
             }

@@ -66,7 +66,10 @@ internal fun ConversationScreen(wallet: SaitoWallet?, endpoint: String, backend:
     var historyInformation by rememberSaveable(selected.id) { mutableStateOf(false) }
     val replyTarget = view.replyingTo
     if (replyTarget != null && wallet != null) {
-        PostComposerScreen(wallet, endpoint, backend, modifier, replyTarget) { view.replyingTo = null; refresh++ }
+        PostComposerScreen(wallet, endpoint, backend, modifier, replyTarget.editor, parent = replyTarget.post) {
+            view.replyingTo = null
+            refresh++
+        }
         return
     }
     BackHandler(onBack = onBack)
@@ -189,7 +192,7 @@ internal fun ConversationScreen(wallet: SaitoWallet?, endpoint: String, backend:
                 items(visiblePosts, key = { it.id }) { post ->
                     PostCard(post, backend, onIdentity, onPost, social, quotes, onQuote, authorActions,
                         bodyTextStyle = MaterialTheme.typography.bodyMedium, bodyVerticalPadding = 4.dp,
-                        onReply = if (wallet != null) { target -> view.replyingTo = target } else null)
+                        onReply = if (wallet != null) { target -> view.replyingTo = ConversationViewState.Reply(target) } else null)
                     HorizontalDivider()
                 }
             }

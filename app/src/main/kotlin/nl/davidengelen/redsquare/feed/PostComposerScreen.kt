@@ -53,7 +53,7 @@ internal val LocalPostComposerActive = staticCompositionLocalOf<MutableState<Boo
 
 @Composable
 internal fun PostComposerScreen(wallet: SaitoWallet, endpoint: String, backend: SaitoBackend, modifier: Modifier,
-    parent: FeedPost? = null, quote: FeedPost? = null, recovery: PostDraftStore? = null,
+    editor: String, parent: FeedPost? = null, quote: FeedPost? = null, recovery: PostDraftStore? = null,
     onSubmitted: () -> Unit = LocalPostSubmissionNotice.current, onClose: () -> Unit) {
     require(parent == null || quote == null)
     val owner = wallet.publicKey
@@ -65,7 +65,9 @@ internal fun PostComposerScreen(wallet: SaitoWallet, endpoint: String, backend: 
     val store = remember(owner, backend, parent?.id, quote?.id, recovery) { recovery ?: PostDraftStore(context, owner, backend, parent, quote) }
     val navigation = requireNotNull(LocalPostNavigation.current)
     val session = "$owner:${backend.id}:${parent?.id.orEmpty()}:quote:${quote?.id.orEmpty()}:$endpoint:recovery:${recovery?.recoveryId.orEmpty()}"
-    val pickerSession = key(session) { rememberSaveable { UUID.randomUUID().toString() } }
+    val pickerSession = remember(editor, session) {
+        UUID.nameUUIDFromBytes("$editor:$session".encodeToByteArray()).toString()
+    }
     val editorView = remember(session) { BringIntoViewRequester() }
     var editorPlaced by remember(session) { mutableStateOf(false) }
     val state = key(session) {
@@ -158,7 +160,7 @@ internal fun PostComposerScreen(wallet: SaitoWallet, endpoint: String, backend: 
             }
         }
     }
-    DisposableEffect(state) {
+    DisposableEffect(state, pickerSession) {
         val save: suspend () -> Boolean = { state.persist() }
         val loading: () -> Boolean = { !state.ready && !state.error }
         val guarded: suspend (suspend () -> Boolean) -> Boolean = { commit ->

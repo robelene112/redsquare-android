@@ -23,6 +23,7 @@ import nl.davidengelen.redsquare.ui.AppSpacing
 import nl.davidengelen.redsquare.ui.FrameIconButton
 import nl.davidengelen.redsquare.ui.InlineStatus
 import nl.davidengelen.redsquare.ui.StatusTone
+import java.util.UUID
 
 private data class QueuedPostRow(val backend: SaitoBackend, val store: PostDraftStore, val saved: PostDraftStore.Saved)
 
@@ -32,9 +33,10 @@ internal fun QueuedPostsScreen(wallet: SaitoWallet, endpoint: String, selected: 
     val context = LocalContext.current.applicationContext
     var recovering by rememberSaveable(owner, selected) { mutableStateOf<String?>(null) }
     val recoveryId = recovering
-    if (recoveryId != null) {
+    val editor = if (recoveryId != null) rememberSaveable(recoveryId) { UUID.randomUUID().toString() } else null
+    if (recoveryId != null && editor != null) {
         val store = remember(owner, selected, recoveryId) { PostDraftStore.recovered(context, owner, selected, recoveryId) }
-        PostComposerScreen(wallet, endpoint, selected, modifier, recovery = store, onClose = { recovering = null })
+        PostComposerScreen(wallet, endpoint, selected, modifier, editor, recovery = store, onClose = { recovering = null })
         return
     }
     val scope = rememberCoroutineScope()
