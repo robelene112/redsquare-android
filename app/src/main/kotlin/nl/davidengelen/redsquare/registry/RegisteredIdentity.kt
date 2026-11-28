@@ -40,9 +40,9 @@ internal fun RegisteredIdentityScope(wallet: SaitoWallet?, endpoint: String, bac
 
 /** Anonymous labels render immediately; cache and signed discovery never gate content. */
 @Composable
-internal fun registeredIdentity(publicKey: String): RegisteredIdentityLabel {
+internal fun registeredIdentity(publicKey: String, observe: Boolean = true): RegisteredIdentityLabel {
     val identities = requireNotNull(LocalIdentities.current)
-    DisposableEffect(identities, publicKey) {
+    if (observe) DisposableEffect(identities, publicKey) {
         identities.retain(publicKey)
         onDispose { identities.release(publicKey) }
     }
