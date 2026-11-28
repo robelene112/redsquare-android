@@ -335,6 +335,7 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -version
       - name: Build and verify native sources
         id: build
+        if: '!inputs.spaces_scale_smoke || inputs.spaces_scale_full || startsWith(inputs.source_ref, ''paired:'')'
         env:
           VERIFICATION_SCOPE: ${{ inputs.scope || 'source' }}
         run: |

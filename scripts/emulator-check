@@ -4,7 +4,12 @@ repo_dir=$(cd -- "$(dirname -- "$0")/.." && pwd)
 artifact="$repo_dir/app/build/outputs/apk/debug/app-debug.apk"
 if [[ "${TEST_SCOPE:-full}" == scroll-profile* ]]; then artifact="$repo_dir/app/build/outputs/apk/performance/app-performance-unsigned.apk"; fi
 if [[ "${SPACES_SCALE_SMOKE:-false}" == true || "${SPACES_SCALE_FULL:-false}" == true ]]; then artifact="$repo_dir/app/build/outputs/apk/performance/app-performance.apk"; fi
-if [[ ! -f "$artifact" ]]; then echo 'Build the diagnostic APK first' >&2; exit 2; fi
+platform_render_control=false
+if [[ "${SPACES_SCALE_SMOKE:-false}" == true && "${SPACES_SCALE_FULL:-false}" == false && -z "${SPACES_SCALE_COMPARE:-}" ]]; then
+    [[ "${TEST_SCOPE:-full}" == spaces-journey-android17 ]] || exit 2
+    platform_render_control=true
+fi
+if [[ "$platform_render_control" == false && ! -f "$artifact" ]]; then echo 'Build the diagnostic APK first' >&2; exit 2; fi
 evidence="$repo_dir/.scratch/device-evidence/api-$TEST_DEVICE_API"
 mkdir -p "$evidence"
 emulator_log="$evidence/emulator.log"
@@ -195,8 +200,9 @@ print(json.dumps({label: {'source': group['source'], **{key: group['diagnostic']
                   for label, group in groups.items()}, indent=2))
 PY
     else
-        python3 "$repo_dir/scripts/spaces-scale-check" "$evidence/spaces-scale-calibration" "$artifact"
-        printf '%s\n' 'Profileable fixture calibration on small signed data. Scale acceptance and performance timing remain separate.' > "$evidence/scope.txt"
+        [[ "$platform_render_control" == true ]] || exit 2
+        printf '%s\n' 'Stock Android Settings graphics diagnostic. No Red Square build or release acceptance.' > "$evidence/scope.txt"
+        timeout 270 python3 "$repo_dir/scripts/platform-render-control.py" "$evidence/platform-render-control"
     fi
     exit 0
 fi
