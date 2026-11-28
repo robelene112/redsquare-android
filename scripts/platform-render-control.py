@@ -37,8 +37,7 @@ def capture_launch(directory, component, index, expected_pid=None):
     start = shell('am', 'start', '-W', '-a', ACTION, '-n', component)
     (directory / f'{index}-launch.txt').write_text(start)
     state = re.search(r'^LaunchState:\s*(\w+)\s*$', start, re.M)
-    if (not re.search(r'^Status:\s*ok\s*$', start, re.M) or not state or
-            (state[1] == 'COLD') != (expected_pid is None) or state[1] not in {'COLD', 'WARM', 'HOT'}):
+    if not re.search(r'^Status:\s*ok\s*$', start, re.M) or not state or state[1] not in {'COLD', 'WARM', 'HOT'}:
         raise RuntimeError('Settings did not report the requested launch state')
     time.sleep(2)
     pid = observed_pid()
@@ -52,7 +51,7 @@ def capture_launch(directory, component, index, expected_pid=None):
     if f'[{PACKAGE}]' not in raw or not re.search(rf'\bpid\s+{pid}\b', raw):
         raise RuntimeError('The renderer report does not identify the Settings process')
     frames, unavailable, unobserved = frame_statistics(raw)
-    return {'pid': pid, 'launchState': state[1], 'resumed': foreground, 'frames': frames,
+    return {'pid': pid, 'launchState': state[1], 'pidBeforeLaunch': expected_pid, 'resumed': foreground, 'frames': frames,
             'unavailableFrameworkRows': len(unavailable), 'unobservedFrameworkRows': unobserved,
             'maximumObservedMs': max(frame['durationMs'] for frame in frames)}
 
@@ -87,7 +86,9 @@ def main():
     configuration.update(serial=serial, component=component, size=shell('wm', 'size'),
                          density=shell('wm', 'density'), pageSize=shell('getconf', 'PAGE_SIZE'))
     (output / 'device.json').write_text(json.dumps(configuration, indent=2) + '\n')
-    trace = FRAME_TIMELINE_TRACE.replace('nl.davidengelen.redsquare.performance', PACKAGE) + 'duration_ms: 150000\n'
+    trace = FRAME_TIMELINE_TRACE.replace('nl.davidengelen.redsquare.performance', PACKAGE) + (
+        'duration_ms: 150000\nwrite_into_file: true\nfile_write_period_ms: 5000\n'
+    )
     for mode, count in [('cold', 5), ('home-return', 10)]:
         directory = output / mode
         directory.mkdir()
@@ -96,6 +97,8 @@ def main():
             for index in range(count):
                 expected = None
                 if mode == 'cold':
+                    # Android may independently warm its system Settings process.
+                    # Retain the reported launch state for every fixed attempt.
                     shell('am', 'force-stop', PACKAGE)
                     if observed_pid() is not None:
                         raise RuntimeError('Settings survived force-stop')
