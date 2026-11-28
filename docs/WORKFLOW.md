@@ -288,6 +288,27 @@ observes two socket upgrades without recording the wallet handshake before
 the worker retries. A focused comparison is checking the local signed-handshake
 write boundary. The failed parent supplies no complete regression acceptance.
 
+The [frozen scale run at 40dce8a3c](https://github.com/robelene112/redsquare-android/actions/runs/46179268908)
+records 26.16% warm misses and a 1,062ms cold frame. The [bounded Compose prefetch run at 924cbba1e](https://github.com/robelene112/redsquare-android/actions/runs/46185386408)
+records 8.71% warm misses and an 850ms cold frame. Both miss the unchanged 5%
+and 700ms limits. The latter observed 48.36ms p95 reaction feedback, 0.86px of
+unexplained anchor displacement and 100 foreground and 100 stopped cycles.
+Its cold trace attributes the longest stall to the emulator's first draw,
+including shader compilation and buffer submission. Separate runs do not
+isolate a cause for the timing difference. The [four-install comparison](https://github.com/robelene112/redsquare-android/actions/runs/46183230295)
+shows a repeatable warm-scroll benefit from prefetch. ART remained in verify
+mode in all four installations.
+
+The [full Android 17 run at 40dce8a3c](https://github.com/robelene112/redsquare-android/actions/runs/46179374233)
+provides all 923 catalogue identities and 280 native archive paths. Its paired
+Android 10 Wallet partition retained the imported identity and found a blank
+focused parent window. The focus refresh passed all seven focused wallet import
+checks on [Android 10](https://github.com/robelene112/redsquare-android/actions/runs/46185467913)
+and [Android 17](https://github.com/robelene112/redsquare-android/actions/runs/46185467871).
+The current prefetch candidate gates active author discovery on the measured
+message viewport. Its [frozen scale run](https://github.com/robelene112/redsquare-android/actions/runs/46188211685)
+and complete Android regression runs determine the next release checkpoint.
+
 The [compact exact-reply run](https://github.com/robelene112/redsquare-android/actions/runs/45669562341)
 confirms that both lines of the reply body fit the 320dp conversation at
 200% text. The native proof opens the actual Android notification and the
