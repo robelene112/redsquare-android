@@ -42,12 +42,22 @@ internal fun RegisteredIdentityScope(wallet: SaitoWallet?, endpoint: String, bac
 @Composable
 internal fun registeredIdentity(publicKey: String, observe: Boolean = true): RegisteredIdentityLabel {
     val identities = requireNotNull(LocalIdentities.current)
-    if (observe) DisposableEffect(identities, publicKey) {
+    if (observe) ObserveRegisteredIdentity(identities, publicKey)
+    return identities.labels[publicKey] ?: identities.directoryLabels[publicKey]
+        ?: RegisteredIdentityLabel("Anon-${publicKey.take(6)}", origin = IdentityNameOrigin.GENERATED)
+}
+
+@Composable
+internal fun ObserveRegisteredIdentity(publicKey: String) {
+    ObserveRegisteredIdentity(requireNotNull(LocalIdentities.current), publicKey)
+}
+
+@Composable
+private fun ObserveRegisteredIdentity(identities: RegisteredIdentities, publicKey: String) {
+    DisposableEffect(identities, publicKey) {
         identities.retain(publicKey)
         onDispose { identities.release(publicKey) }
     }
-    return identities.labels[publicKey] ?: identities.directoryLabels[publicKey]
-        ?: RegisteredIdentityLabel("Anon-${publicKey.take(6)}", origin = IdentityNameOrigin.GENERATED)
 }
 
 /** Searches known display labels without adding new directory requests. */

@@ -51,10 +51,7 @@ internal fun ProfileAvatar(author: String, modifier: Modifier, verified: SaitoPr
     showRetry: Boolean = false, cachedOnly: Boolean = false, observe: Boolean = true) {
     val avatars = LocalProfileAvatars.current
     if (observe) {
-        DisposableEffect(avatars, author, cachedOnly) {
-            avatars?.show(author, !cachedOnly)
-            onDispose { avatars?.hide(author) }
-        }
+        ObserveProfileAvatar(avatars, author, cachedOnly)
         LaunchedEffect(avatars, verified) { verified?.let { avatars?.observe(it) } }
     }
     val state = avatars?.pictures?.get(author)
@@ -71,6 +68,19 @@ internal fun ProfileAvatar(author: String, modifier: Modifier, verified: SaitoPr
         if (showRetry && state?.failed == true) FilledTonalIconButton(onClick = { avatars.retry(author) }, Modifier.size(48.dp)) {
             Icon(painterResource(R.drawable.ic_refresh), stringResource(R.string.profile_picture_retry))
         }
+    }
+}
+
+@Composable
+internal fun ObserveProfileAvatar(author: String) {
+    ObserveProfileAvatar(LocalProfileAvatars.current, author, cachedOnly = false)
+}
+
+@Composable
+private fun ObserveProfileAvatar(avatars: ProfileAvatars?, author: String, cachedOnly: Boolean) {
+    DisposableEffect(avatars, author, cachedOnly) {
+        avatars?.show(author, !cachedOnly)
+        onDispose { avatars?.hide(author) }
     }
 }
 
