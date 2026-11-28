@@ -103,6 +103,9 @@ object SpacesNativeHost {
                                     privateReadiness?.names?.forEach { (key, name) -> if (key in keys) addProperty(key, name) }
                                 }
                             }.toString()
+                        }) else null, profileArchiveResponse = if (catchUpMode) ({ criteria ->
+                            requireNotNull(catchUp).recordViewportProfileQuery(criteria.get("field2")?.asString)
+                            "[]"
                         }) else null)
                     val management = if (managementMode && !governanceMode && !membershipMode) SpacesManagementFixture(client, SpaceClient(requireNotNull(managedMember),
                         "https://saito.davidengelen.nl", service.publicKey, requireNotNull(memberStore), clock) { remote.exchange(it.envelope()) }, peer, categoryMode).also { it.seed() } else null
@@ -190,6 +193,8 @@ object SpacesNativeHost {
                                         "/catch-up-initial" -> requireNotNull(catchUp).initialReplies()
                                         "/catch-up-latest" -> requireNotNull(catchUp).latestReply()
                                         "/catch-up-observe" -> requireNotNull(catchUp).observe()
+                                        "/catch-up-author-viewport" -> requireNotNull(catchUp).seedAuthorViewport()
+                                        "/catch-up-author-queries" -> requireNotNull(catchUp).viewportAuthorQueries(peer.registryQueries)
                                         "/catch-up-search-other-community" -> requireNotNull(catchUp).createOtherSearchSpace()
                                         "/catch-up-search-change-other" -> requireNotNull(catchUp).changeOtherSearchSpaceRole()
                                         "/catch-up-search-channel" -> requireNotNull(catchUp).createRevocableSearchChannel()

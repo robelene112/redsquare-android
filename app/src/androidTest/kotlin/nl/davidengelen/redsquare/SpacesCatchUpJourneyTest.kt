@@ -331,8 +331,46 @@ class SpacesCatchUpJourneyTest {
                     File(evidence, "search-revocation-result.json").writeText(revoked.toString())
                 }
             }
+            verifyVisibleAuthorDiscovery()
         } catch (failure: Throwable) { primary = failure; throw failure }
         finally { cleanupAfterTest(primary, { if (armed && !released) request("search-release") }) }
+    }
+
+    private fun verifyVisibleAuthorDiscovery() {
+        val scenario = request("author-viewport")
+        val index = scenario.get("markerIndex").asInt
+        val markerText = "Viewport proof message $index"
+        val marker = ui.onNodeWithText(markerText)
+        val list = ui.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasTestTag("spaces-message")))
+        launch(scenario.get("link").asString).use {
+            withFailureCapture({ capture("author-viewport-failure") }) {
+                waitText("Viewport proof message 13")
+                list.performScrollToIndex(index + 2)
+                // A small real drag toward earlier rows lets the lazy cache prepare the near edge.
+                list.performTouchInput { swipeDown(startY = centerY, endY = centerY + height * .08f, durationMillis = 525) }
+                assertFalse(marker.isDisplayed())
+                val observeUntil = android.os.SystemClock.uptimeMillis() + 1_000
+                ui.waitUntil(4_000) { android.os.SystemClock.uptimeMillis() >= observeUntil }
+                assertFalse(marker.isDisplayed())
+                val hidden = request("author-queries")
+                assertEquals("An offscreen author must not load an avatar", 0, hidden.get("profile").asInt)
+                assertEquals("An offscreen author must not resolve a name", 0, hidden.get("registry").asInt)
+                capture("author-still-offscreen")
+                list.performScrollToIndex(index)
+                ui.waitUntil(10_000) { marker.isDisplayed() }
+                var shown = JsonObject()
+                ui.waitUntil(12_000) {
+                    shown = request("author-queries")
+                    shown.get("profile").asInt > 0 && shown.get("registry").asInt > 0
+                }
+                marker.assertIsDisplayed()
+                capture("author-in-viewport")
+                File(evidence, "author-viewport-result.json").writeText(JsonObject().apply {
+                    add("offscreen", hidden)
+                    add("visible", shown)
+                }.toString())
+            }
+        }
     }
 
     @Test fun coldExactLinkAndRestrictedLink() {

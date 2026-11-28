@@ -13,13 +13,16 @@ import nl.davidengelen.redsquare.spaces.SpacePublicReference
 import nl.davidengelen.redsquare.spaces.SpaceVisibility
 import java.nio.file.Path
 import java.time.Clock
+import java.util.concurrent.atomic.AtomicInteger
 
-internal class SpacesCatchUpFixture(root: Path, node: SaitoWallet, private val other: SpaceClient,
-    private val authorityView: SpaceClientStore, service: SpacesServiceStore, clock: Clock) : AutoCloseable {
+internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, private val other: SpaceClient,
+    private val authorityView: SpaceClientStore, private val service: SpacesServiceStore, private val clock: Clock) : AutoCloseable {
     private val nodeUrl = "https://saito.davidengelen.nl"
     private val authority = node.publicKey
     private val nativeWallet = SaitoWallet.fromPrivateKey("0".repeat(63) + "4")
     private val secondWallet = SaitoWallet.fromPrivateKey("0".repeat(63) + "5")
+    private val viewportAuthor = SaitoWallet.fromPrivateKey("0".repeat(63) + "6")
+    private val viewportProfileQueries = AtomicInteger()
     private val nativeStore = SqliteClientFixture(root.resolve("catch-up-native-author.sqlite").toString())
     private val secondStore = SqliteClientFixture(root.resolve("catch-up-reply-author.sqlite").toString())
     private val sender = SpaceClient(nativeWallet, nodeUrl, authority, nativeStore, clock) { service.exchange(it.envelope()) }
@@ -60,6 +63,42 @@ internal class SpacesCatchUpFixture(root: Path, node: SaitoWallet, private val o
         addProperty("link", other.publicLink(space))
         addProperty("nativeWallet", nativeWallet.publicKey)
         addProperty("privateLink", hidden.link())
+    }
+
+    suspend fun seedAuthorViewport(): JsonObject {
+        val label = "Author viewport proof"
+        val readingSpace = other.create(SpaceProfile(label, visibility = SpaceVisibility.PUBLIC))
+        other.flush(readingSpace)
+        other.refresh(readingSpace)
+        val readingChannel = other.channels(readingSpace).single().id
+        val markerIndex = 4
+        SqliteClientFixture(root.resolve("catch-up-viewport-author.sqlite").toString()).use { store ->
+            val author = SpaceClient(viewportAuthor, nodeUrl, authority, store, clock) { service.exchange(it.envelope()) }
+            author.openPublic(readingSpace)
+            author.joinPublic(readingSpace)
+            author.flush(readingSpace)
+            author.refresh(readingSpace, channel = readingChannel)
+            repeat(14) { index ->
+                val writer = if (index == markerIndex) author else other
+                writer.send(readingSpace, "Viewport proof message $index", readingChannel)
+                writer.flush(readingSpace)
+            }
+        }
+        return JsonObject().apply {
+            addProperty("link", other.publicLink(readingSpace))
+            addProperty("markerIndex", markerIndex)
+        }
+    }
+
+    fun recordViewportProfileQuery(author: String?) {
+        if (author == viewportAuthor.publicKey) viewportProfileQueries.incrementAndGet()
+    }
+
+    fun viewportAuthorQueries(registryQueries: List<JsonObject>) = JsonObject().apply {
+        addProperty("profile", viewportProfileQueries.get())
+        addProperty("registry", registryQueries.count { query ->
+            query.getAsJsonArray("keys")?.any { it.asString == viewportAuthor.publicKey } == true
+        })
     }
 
     suspend fun createOtherSearchSpace(): JsonObject {
