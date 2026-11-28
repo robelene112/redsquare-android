@@ -356,6 +356,8 @@ class SpacesCatchUpJourneyTest {
                         swipeDown(startY = centerY, endY = centerY + height * .16f, durationMillis = 525)
                     }
                 }
+                // The large-text viewport can have too little drag distance to reveal another row.
+                if (!neighbor.isDisplayed()) list.performScrollToIndex(index + 1)
                 neighbor.assertIsDisplayed()
                 assertFalse(marker.isDisplayed())
                 val observeUntil = android.os.SystemClock.uptimeMillis() + 1_000
