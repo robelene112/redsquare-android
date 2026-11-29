@@ -1,5 +1,34 @@
 # Implementation handoff
 
+## Spaces #147 beta status on 2026-11-29
+
+The complete Android 10 and Android 17 functional regressions passed for the
+same application code. The original Android 10 Chat run reached its job deadline
+while collecting Fileshare evidence. The revised Android 10 runner bounds
+individual notification commands and records their result. Its full rerun
+verified 922 test identities. Android 17 verified 923. The only source
+difference between the two successful revisions is the Fileshare test harness.
+Both suites verified wallet import, Store rental payments and photo selection
+through Activity rotation. [Android 10](https://github.com/robelene112/redsquare-android/actions/runs/46210429374) ·
+[Android 17](https://github.com/robelene112/redsquare-android/actions/runs/46200894062)
+
+The exact Android 17 app revision `cca43d802` missed the frozen Spaces scale
+limits. Of 742 expected swipe frames, 100 arrived late and nine were missing.
+The cold-start maximum was 779.1 ms in HWUI and 778.3 ms in the native display
+trace. Scroll displacement, reaction feedback and bounded lifecycle checks
+passed. The paired reaction-projection experiment improved warm scrolling
+slightly and regressed cold startup in reverse order, so the candidate uses
+the original projection. [Frozen scale run](https://github.com/robelene112/redsquare-android/actions/runs/46203871271) ·
+[Reverse diagnostic](https://github.com/robelene112/redsquare-android/actions/runs/46211214222)
+
+The next ordinary signed beta remains blocked by scale qualification and the
+subsequent exact signed update proofs. The current public beta is 0.1.142.
+On the VPS, run the Android emulators on GitHub and keep one local build
+container at a time within the checked-in RAM limit. Put bounded temporary
+analysis on the separate disk and retain one verified copy of each necessary
+original. [Release and resource workflow](../WORKFLOW.md) ·
+[Frozen quality plan](../quality/SPACES_QUALITY_PLAN.md)
+
 ## Accepted #140, continue #141
 
 Android 10 run 45495990945 and Android 17 run 45495174950 both pass three
