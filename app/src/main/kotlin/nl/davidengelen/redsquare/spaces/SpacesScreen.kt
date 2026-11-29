@@ -680,6 +680,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         val holdThreadBody = focusedThreadBody != null && focusedThreadBody == latestMessage?.id
                         var autoScrolling by remember { mutableStateOf(false) }
                         var lastRead by remember { mutableStateOf<Long?>(null) }
+                        val messageIds = remember(state.messages) { state.messages.map { it.id } }
                         val latestMessages by rememberUpdatedState(remember(state.messages) { state.messages.associateBy { it.id } })
                         val latestWindow by rememberUpdatedState(state.windowFrom)
                         val latestHasLater by rememberUpdatedState(state.hasLater)
@@ -725,7 +726,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 }
                             }
                         }
-                        LaunchedEffect(state.messages.map { it.id }, state.messages.lastOrNull(), state.scrollToMessage, state.followingLatest, keyboardBottom, viewportSize, overlayMode, pinsOpen, leadingItems) {
+                        LaunchedEffect(messageIds, latestMessage, state.scrollToMessage, state.followingLatest, keyboardBottom, viewportSize, overlayMode, pinsOpen, leadingItems) {
                             if (overlayMode != null || pinsOpen) return@LaunchedEffect
                             val requested = state.scrollToMessage
                             val requestedIndex = state.messages.indexOfFirst { it.id == requested?.id }
@@ -1617,11 +1618,15 @@ private val spaceReactionChoices = listOf("👍", "❤️", "🔥", "🎉", "�
     }
     var knownOrder by remember(message.id) { mutableStateOf<List<String>>(emptyList()) }
     var lastChoice by remember(message.id) { mutableStateOf<String?>(null) }
-    val available = message.reactions.associateBy { it.emoji }
-    val ordered = (knownOrder.filter { it in available } + available.keys.filter { it !in knownOrder }).distinct()
-    SideEffect { knownOrder = ordered }
-    val visible = ordered.take(6) + ordered.filter { available[it]?.selected == true || it == lastChoice }
-    val shown = (visible + listOfNotNull(savingReaction?.takeIf { it in available })).distinct().mapNotNull(available::get)
+    val available = remember(message.reactions) { message.reactions.associateBy { it.emoji } }
+    val ordered = remember(knownOrder, available) {
+        (knownOrder.filter { it in available } + available.keys.filter { it !in knownOrder }).distinct()
+    }
+    if (knownOrder != ordered) SideEffect { knownOrder = ordered }
+    val shown = remember(ordered, available, savingReaction, lastChoice) {
+        val visible = ordered.take(6) + ordered.filter { available[it]?.selected == true || it == lastChoice }
+        (visible + listOfNotNull(savingReaction?.takeIf { it in available })).distinct().mapNotNull(available::get)
+    }
     val hasMore = message.reactionsHaveMore || shown.size < message.reactions.size
     val choose: ((String) -> Unit)? = react?.let { action -> { emoji -> lastChoice = emoji; action(emoji) } }
     FlowRow(Modifier.fillMaxWidth().animateContentSize(tween(AppSpacing.transitionMillis)),
