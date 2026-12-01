@@ -26,6 +26,8 @@ class SpacePresentationTest {
                     val reader = SpaceClient(member, "fixture-node", service.publicKey, memberStore, clock) { remote.exchange(it.envelope()) }
                     val space = creator.create(SpaceProfile("A coherent community", visibility = SpaceVisibility.PUBLIC)); creator.flush(space)
                     val general = creator.community(space).channel
+                    assertTrue(creator.hasRegisteredSpace(space))
+                    assertFalse(reader.hasRegisteredSpace(space))
                     assertEquals(general, creator.selectedChannelId(space))
                     reader.openPublic(space); reader.joinPublic(space); reader.flush(space); creator.refresh(space)
                     val hidden = creator.createPrivateChannel(space, SpaceChannelProfile("Staff notes"), emptySet()); creator.flush(space)
@@ -51,6 +53,9 @@ class SpacePresentationTest {
                     assertEquals(anchor, first.anchor)
                     val unrelated = reader.create(SpaceProfile("Another community", visibility = SpaceVisibility.PUBLIC))
                     assertEquals(setOf(space, unrelated), reader.communityIds().toSet())
+                    assertTrue(reader.hasRegisteredSpace(space))
+                    assertTrue(reader.hasRegisteredSpace(unrelated))
+                    assertFalse(reader.hasRegisteredSpace("f".repeat(64)))
                     assertEquals(setOf(space, unrelated), reader.presentation(space).profiles.keys)
                     assertEquals(first.copy(communities = emptyList()), reader.presentation(space, includeCommunities = false))
                     try { reader.presentation("f".repeat(64)); fail("An unknown Space cannot produce a presentation") }

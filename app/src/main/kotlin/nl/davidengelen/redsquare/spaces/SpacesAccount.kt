@@ -235,10 +235,9 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                         flushUrgent(current)
                         current to ("spaces-unread-v1" in services)
                     }
-                    val ids = current.communityIds()
                     val selectedSpace = network.withLock {
                         mutable.value.takeUnless { it.openingDestination() }?.target()?.let { target ->
-                            if (target.space in ids) refreshBackground(current, target.space)
+                            if (current.hasRegisteredSpace(target.space)) refreshBackground(current, target.space)
                             try {
                                 val selected = current.community(target.space, channel = target.channel)
                                 // A new local creation or public join can enter
@@ -278,7 +277,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                     // Only the on-screen Space is checked on every cycle. Keep
                     // membership and queued work rotating through the rest, and
                     // give an interactive read the network lock between Spaces.
-                    refreshOtherSpaces(current, ids, selectedSpace)
+                    refreshOtherSpaces(current, selectedSpace)
                     if (unreadSupported && wasVisible.get()) {
                         if (viewingSpaceLists()) refreshVisibleAttention(current, mutable.value.communities)
                         deliverActivity(current)
@@ -393,14 +392,17 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         }
     }
 
-    private suspend fun refreshOtherSpaces(current: SpaceClient, communities: List<String>, selected: String?) {
+    private suspend fun refreshOtherSpaces(current: SpaceClient, selected: String?) {
         fun canContinue(): Boolean {
             val view = mutable.value
             val scrolling = userScrollingConversation.get()
-            return !view.openingDestination() && (scrolling == null || scrolling != view.target())
+            return !initialDestinationPending.get() && !view.openingDestination() &&
+                (scrolling == null || scrolling != view.target())
         }
         if (!canContinue()) return
-        val ids = communities.filterNot { it == selected }.sorted()
+        // The inventory reads every encrypted index row. Only request it when
+        // this cycle can actually spend time on off-screen Spaces.
+        val ids = current.communityIds().filterNot { it == selected }.sorted()
         if (ids.isEmpty()) return
         val previous = backgroundAfterSpace
         val start = ids.indexOfFirst { previous == null || it > previous }.coerceAtLeast(0)

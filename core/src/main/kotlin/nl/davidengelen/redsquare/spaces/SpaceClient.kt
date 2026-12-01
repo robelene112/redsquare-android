@@ -1446,6 +1446,13 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
     /** The refresh scheduler needs IDs. Each selected Space still verifies its own authority. */
     fun communityIds(): List<String> = store.transaction { registeredSpaceIds() }
 
+    fun hasRegisteredSpace(space: String): Boolean = store.transaction {
+        require(space.matches(ID))
+        if (get("identity") == null) return@transaction false
+        owned()
+        get("communities/$space")?.toString(Charsets.UTF_8) == space
+    }
+
     private fun SpaceClientStore.Transaction.registeredSpaceIds(): List<String> {
         if (get("identity") == null) return emptyList()
         owned()
