@@ -58,8 +58,10 @@ internal fun ProfileAvatar(author: String, modifier: Modifier, verified: SaitoPr
         ObserveProfileAvatar(avatars, author, cachedOnly)
         LaunchedEffect(avatars, verified) { verified?.let { avatars?.observe(it) } }
     }
-    val state = avatars?.pictures?.get(author)
-    val picture = state?.bitmap
+    val picture by remember(avatars, author) {
+        // A refresh timestamp or another author's image leaves these pixels unchanged.
+        derivedStateOf(structuralEqualityPolicy()) { avatars?.pictures?.get(author)?.bitmap }
+    }
     val label = stringResource(if (picture != null) R.string.profile_picture else R.string.profile_generated_picture)
     Box(modifier.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         // A node or identity change starts fresh, including the outgoing animation's pixels.
@@ -82,8 +84,13 @@ internal fun ProfileAvatar(author: String, modifier: Modifier, verified: SaitoPr
                 }
             }
         }
-        if (showRetry && state?.failed == true) FilledTonalIconButton(onClick = { avatars.retry(author) }, Modifier.size(48.dp)) {
-            Icon(painterResource(R.drawable.ic_refresh), stringResource(R.string.profile_picture_retry))
+        if (showRetry && avatars != null) {
+            val failed by remember(avatars, author) {
+                derivedStateOf(structuralEqualityPolicy()) { avatars.pictures[author]?.failed == true }
+            }
+            if (failed) FilledTonalIconButton(onClick = { avatars.retry(author) }, Modifier.size(48.dp)) {
+                Icon(painterResource(R.drawable.ic_refresh), stringResource(R.string.profile_picture_retry))
+            }
         }
     }
 }

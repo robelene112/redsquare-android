@@ -43,8 +43,12 @@ internal fun RegisteredIdentityScope(wallet: SaitoWallet?, endpoint: String, bac
 internal fun registeredIdentity(publicKey: String, observe: Boolean = true): RegisteredIdentityLabel {
     val identities = requireNotNull(LocalIdentities.current)
     if (observe) ObserveRegisteredIdentity(identities, publicKey)
-    return identities.labels[publicKey] ?: identities.directoryLabels[publicKey]
-        ?: RegisteredIdentityLabel("Anon-${publicKey.take(6)}", origin = IdentityNameOrigin.GENERATED)
+    return remember(identities, publicKey) {
+        val anonymous = RegisteredIdentityLabel("Anon-${publicKey.take(6)}", origin = IdentityNameOrigin.GENERATED)
+        derivedStateOf(structuralEqualityPolicy()) {
+            identities.labels[publicKey] ?: identities.directoryLabels[publicKey] ?: anonymous
+        }
+    }.value
 }
 
 @Composable
