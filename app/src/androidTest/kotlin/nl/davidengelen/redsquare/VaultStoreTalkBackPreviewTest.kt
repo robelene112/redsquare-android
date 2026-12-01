@@ -17,6 +17,7 @@ class VaultStoreTalkBackPreviewTest {
             withVaultReadingFixture("talkback-file") { scene ->
                 ui.openNativeVault()
                 ui.waitUntil(15_000) { ui.onNodeWithText("Field notes.txt").isDisplayed() }
+                waitForInitialAppFocus()
                 focusAndHear("vault-keep", "Keep offline", folder, textLabel = true)
                 ui.onNodeWithText("Keep offline").performClick()
                 ui.waitUntil(15_000) { ui.onNodeWithText("Available offline").isDisplayed() }
