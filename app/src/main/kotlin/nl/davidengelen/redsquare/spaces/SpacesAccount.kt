@@ -396,20 +396,15 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         fun canContinue(): Boolean {
             val view = mutable.value
             val scrolling = userScrollingConversation.get()
-            return !initialDestinationPending.get() && !view.openingDestination() &&
+            return !view.openingDestination() && !view.savingNavigation &&
                 (scrolling == null || scrolling != view.target())
         }
-        if (!canContinue()) return
-        // The inventory reads every encrypted index row. Only request it when
-        // this cycle can actually spend time on off-screen Spaces.
-        val ids = current.communityIds().filterNot { it == selected }.sorted()
-        if (ids.isEmpty()) return
-        val previous = backgroundAfterSpace
-        val start = ids.indexOfFirst { previous == null || it > previous }.coerceAtLeast(0)
+        val visited = mutableSetOf<String>()
         var refreshed = false
-        for (offset in 0 until minOf(ids.size, 4)) {
+        for (turn in 0 until 4) {
             if (!canContinue()) break
-            val space = ids[(start + offset) % ids.size]
+            val space = current.nextRegisteredSpace(backgroundAfterSpace, excluding = selected) ?: break
+            if (!visited.add(space)) break
             val refreshedSpace = network.withLock {
                 if (!canContinue()) false else {
                     refreshBackground(current, space)

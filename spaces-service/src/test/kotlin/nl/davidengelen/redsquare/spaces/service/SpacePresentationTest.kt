@@ -23,13 +23,19 @@ class SpacePresentationTest {
             SqliteClientFixture(files.newFile("presentation-owner.sqlite").absolutePath).use { ownerStore ->
                 SqliteClientFixture(files.newFile("presentation-member.sqlite").absolutePath).use { memberStore ->
                     val creator = SpaceClient(owner, "fixture-node", service.publicKey, ownerStore, clock) { remote.exchange(it.envelope()) }
-                    val reader = SpaceClient(member, "fixture-node", service.publicKey, memberStore, clock) { remote.exchange(it.envelope()) }
+                    val observed = InventoryReads(memberStore)
+                    val reader = SpaceClient(member, "fixture-node", service.publicKey, observed, clock) { remote.exchange(it.envelope()) }
                     val space = creator.create(SpaceProfile("A coherent community", visibility = SpaceVisibility.PUBLIC)); creator.flush(space)
                     val general = creator.community(space).channel
                     assertTrue(creator.hasRegisteredSpace(space))
                     assertFalse(reader.hasRegisteredSpace(space))
+                    assertNull(reader.nextRegisteredSpace(after = null, excluding = null))
+                    assertNull(creator.nextRegisteredSpace(after = null, excluding = space))
                     assertEquals(general, creator.selectedChannelId(space))
-                    reader.openPublic(space); reader.joinPublic(space); reader.flush(space); creator.refresh(space)
+                    reader.openPublic(space)
+                    assertFalse(reader.hasRegisteredSpace(space))
+                    assertNull(reader.nextRegisteredSpace(after = null, excluding = null))
+                    reader.joinPublic(space); reader.flush(space); creator.refresh(space)
                     val hidden = creator.createPrivateChannel(space, SpaceChannelProfile("Staff notes"), emptySet()); creator.flush(space)
                     creator.selectChannel(space, hidden)
                     assertEquals(hidden, creator.selectedChannelId(space))
@@ -53,9 +59,23 @@ class SpacePresentationTest {
                     assertEquals(anchor, first.anchor)
                     val unrelated = reader.create(SpaceProfile("Another community", visibility = SpaceVisibility.PUBLIC))
                     assertEquals(setOf(space, unrelated), reader.communityIds().toSet())
+                    observed.keys.clear()
+                    observed.limits.clear()
                     assertTrue(reader.hasRegisteredSpace(space))
                     assertTrue(reader.hasRegisteredSpace(unrelated))
-                    assertFalse(reader.hasRegisteredSpace("f".repeat(64)))
+                    val unknown = "f".repeat(64)
+                    assertFalse(reader.hasRegisteredSpace(unknown))
+                    assertEquals(listOf(space, unrelated, unknown).map { "communities/$it" }, observed.keys)
+                    assertTrue(observed.limits.isEmpty())
+                    val (firstId, lastId) = listOf(space, unrelated).sorted()
+                    assertEquals(firstId, reader.nextRegisteredSpace(after = null, excluding = null))
+                    assertEquals(lastId, reader.nextRegisteredSpace(after = firstId, excluding = null))
+                    assertEquals(firstId, reader.nextRegisteredSpace(after = lastId, excluding = null))
+                    assertEquals(lastId, reader.nextRegisteredSpace(after = null, excluding = firstId))
+                    observed.limits.clear()
+                    assertEquals(lastId, reader.nextRegisteredSpace(after = lastId, excluding = firstId))
+                    assertEquals(listOf(2, 2), observed.limits)
+                    assertEquals(firstId, reader.nextRegisteredSpace(after = unknown, excluding = null))
                     assertEquals(setOf(space, unrelated), reader.presentation(space).profiles.keys)
                     assertEquals(first.copy(communities = emptyList()), reader.presentation(space, includeCommunities = false))
                     try { reader.presentation("f".repeat(64)); fail("An unknown Space cannot produce a presentation") }
@@ -75,6 +95,26 @@ class SpacePresentationTest {
                     assertTrue("An earlier returned snapshot stays an immutable observation", requireNotNull(promoted.current).canManage)
                 }
             }
+        }
+    }
+
+    private class InventoryReads(private val store: SpaceClientStore) : SpaceClientStore {
+        val keys = mutableListOf<String>()
+        val limits = mutableListOf<Int>()
+
+        override fun <T> transaction(action: SpaceClientStore.Transaction.() -> T): T = store.transaction {
+            val backing = this
+            action(object : SpaceClientStore.Transaction by backing {
+                override fun get(key: String): ByteArray? {
+                    if (key.startsWith("communities/")) keys.add(key)
+                    return backing.get(key)
+                }
+
+                override fun page(prefix: String, cursor: String, limit: Int): List<SpaceClientStore.Entry> {
+                    if (prefix == "communities/") limits.add(limit)
+                    return backing.page(prefix, cursor, limit)
+                }
+            })
         }
     }
 }

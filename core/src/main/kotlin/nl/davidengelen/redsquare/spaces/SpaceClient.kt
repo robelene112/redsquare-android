@@ -1443,7 +1443,6 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
     }
     fun communities(): List<Community> = store.transaction { registeredSpaceIds().map { communityFromStore(it) } }
 
-    /** The refresh scheduler needs IDs. Each selected Space still verifies its own authority. */
     fun communityIds(): List<String> = store.transaction { registeredSpaceIds() }
 
     fun hasRegisteredSpace(space: String): Boolean = store.transaction {
@@ -1451,6 +1450,19 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
         if (get("identity") == null) return@transaction false
         owned()
         get("communities/$space")?.toString(Charsets.UTF_8) == space
+    }
+
+    /** A single round-robin candidate. The scheduler can yield to a reader
+     * between candidates without holding the store across the whole index. */
+    fun nextRegisteredSpace(after: String?, excluding: String?): String? = store.transaction {
+        require(after == null || after.matches(ID))
+        if (get("identity") == null) return@transaction null
+        owned()
+        val prefix = "communities/"
+        val limit = if (excluding == null) 1 else 2
+        fun next(cursor: String) = page(prefix, cursor, limit)
+            .firstNotNullOfOrNull { row -> row.value.toString(Charsets.UTF_8).takeUnless { it == excluding } }
+        if (after == null) next(prefix) else next(prefix + after + '\u0000') ?: next(prefix)
     }
 
     private fun SpaceClientStore.Transaction.registeredSpaceIds(): List<String> {
