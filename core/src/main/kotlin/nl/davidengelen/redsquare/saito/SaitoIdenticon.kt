@@ -9,14 +9,19 @@ import kotlin.math.roundToInt
 data class SaitoIdenticon(val foreground: Int, val cells: List<Boolean>) {
     companion object {
         const val BACKGROUND: Int = -986896 // Opaque RGB240,240,240.
+        private val addressPattern = Regex("[1-9A-HJ-NP-Za-km-z]{43,45}")
 
         fun forAddress(address: String): SaitoIdenticon {
-            require(address.matches(Regex("[1-9A-HJ-NP-Za-km-z]{43,45}")))
+            require(address.matches(addressPattern))
             val bytes = address.toByteArray(Charsets.UTF_8)
             val hash = ByteArray(32).also { result ->
                 Blake3Digest(256).apply { update(bytes, 0, bytes.size); doFinal(result, 0) }
-            }.joinToString("") { "%02x".format(it) }
-            val hue = hash.takeLast(7).toLong(16).toDouble() / 0xfffffff * 6
+            }
+            // identicon.js uses the final seven hex digits for its hue.
+            val hueBits = ((hash[28].toInt() and 0x0f) shl 24) or
+                ((hash[29].toInt() and 0xff) shl 16) or
+                ((hash[30].toInt() and 0xff) shl 8) or (hash[31].toInt() and 0xff)
+            val hue = hueBits.toDouble() / 0xfffffff * 6
             val chroma = (1 - abs(2 * 0.4 - 1)) * 0.6
             val secondary = chroma * (1 - abs(hue % 2 - 1))
             val components = when (floor(hue).toInt() % 6) {
@@ -31,7 +36,9 @@ data class SaitoIdenticon(val foreground: Int, val cells: List<Boolean>) {
             val cells = (0 until 25).map { position ->
                 val row = position / 5
                 val index = when (position % 5) { 2 -> row; 1, 3 -> 5 + row; else -> 10 + row }
-                hash[index].digitToInt(16) % 2 == 0
+                // Only the parity of that hex digit determines whether the cell is filled.
+                val parityBit = if (index % 2 == 0) 0x10 else 0x01
+                (hash[index / 2].toInt() and parityBit) == 0
             }
             return SaitoIdenticon(foreground, cells)
         }
