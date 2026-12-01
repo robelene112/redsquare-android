@@ -808,7 +808,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 val requestedBody = state.scrollToMessage?.takeIf { it.showBody }?.id
                                 val showBody = message.id == (requestedBody ?: initialThreadBody?.takeIf { initialPage })
                                 MessageRow(message, state.draft.isEmpty() && !state.working,
-                                    viewportBounds = conversationBounds,
+                                    viewportBounds = conversationBounds, list = list,
                                     bodyModifier = if (showBody) Modifier.bringIntoViewRequester(messageBody) else Modifier,
                                     restore = { account.restoreUnsentDraft(message.id) },
                                     reply = if (accepted && threadParent == null && (!message.deleted || message.replyCount > 0))
@@ -1298,7 +1298,7 @@ private fun EarlierSpaceMessages(onClick: () -> Unit, enabled: Boolean, modifier
 }
 
 @Composable private fun MessageRow(message: SpaceClient.Message, canRestore: Boolean, viewportBounds: LayoutBoundsHolder,
-    bodyModifier: Modifier, restore: () -> Unit,
+    list: LazyListState, bodyModifier: Modifier, restore: () -> Unit,
     reply: (() -> Unit)?, canEdit: Boolean, canRemove: Boolean, canReport: Boolean, canCopyLink: Boolean, canCancel: Boolean, openOverlay: (MessageOverlay) -> Unit,
     cancelChange: ((String, (Boolean) -> Unit) -> Unit)?, react: ((String) -> Unit)?, savingReaction: String?, working: Boolean) {
     val savedEdit = message.change?.takeIf { it.kind == SpaceClient.MessageChangeKind.EDIT }?.text
@@ -1320,7 +1320,11 @@ private fun EarlierSpaceMessages(onClick: () -> Unit, enabled: Boolean, modifier
     } else bodyModifier
     var changeCancelTooLate by remember(message.change?.operationId) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth()
-        .onVisibilityChanged(minFractionVisible = 0f, viewportBounds = viewportBounds) { visible.value = it }
+        .onVisibilityChanged(minFractionVisible = 0f, viewportBounds = viewportBounds) { visibleInViewport ->
+            // A resized holder can report a cached row's old bounds again.
+            // Check current list placement only when visibility turns positive.
+            visible.value = visibleInViewport && list.layoutInfo.visibleItemsInfo.any { it.key == message.id }
+        }
         .testTag("spaces-message"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ProfileAvatar(message.author, Modifier.size(38.dp), observe = false)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
