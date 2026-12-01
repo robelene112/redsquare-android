@@ -333,6 +333,21 @@ jobs:
           echo 'SDK preparation: report Java and emulator'
           java -version
           "$ANDROID_HOME/emulator/emulator" -version
+      - name: Use the official Maven Central mirror on this retry runner
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat >"$HOME/.gradle/init.d/redsquare-maven-central.init.gradle" <<'GRADLE'
+          settingsEvaluated { settings ->
+              [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { repositories ->
+                  repositories.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).all { repository ->
+                      if (repository.url?.host == 'repo.maven.apache.org') {
+                          repository.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+                      }
+                  }
+              }
+          }
+          GRADLE
+          printf '%s\n' 'https://maven-central.storage-download.googleapis.com/maven2/' > .scratch/proof-maven-central.txt
       - name: Build and verify native sources
         id: build
         env:
@@ -450,6 +465,7 @@ jobs:
             .scratch/proof-private-management.txt
             .scratch/proof-private-management-case.txt
             .scratch/proof-runner.txt
+            .scratch/proof-maven-central.txt
             .scratch/device-evidence/
             core/build/reports/tests/
             core/build/test-results/test/
