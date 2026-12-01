@@ -82,7 +82,7 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
             author.flush(readingSpace)
             author.refresh(readingSpace, channel = readingChannel)
             repeat(14) { index ->
-                val writer = if (index == markerIndex) author else other
+                val writer = if (index == markerIndex || index == markerIndex - 1) author else other
                 writer.send(readingSpace, "Viewport proof message $index", readingChannel)
                 writer.flush(readingSpace)
             }

@@ -1079,7 +1079,13 @@ try:
                for kind in ('profile', 'registry')):
             raise RuntimeError('Author discovery did not follow actual message visibility')
         (evidence / 'author-viewport-result.json').write_text(json.dumps(author_lookup, indent=2))
-        for label in ('author-still-offscreen', 'author-in-viewport'):
+        author_images = ['author-still-offscreen', 'author-in-viewport']
+        if os.environ['TEST_DEVICE_API'] == '29':
+            retained = author_lookup['duplicateAuthor']
+            if not 0 < retained['before']['registry'] == retained['after']['registry']:
+                raise RuntimeError('A second visible row did not share the existing author name lookup')
+            author_images.append('author-two-visible-rows')
+        for label in author_images:
             screenshot = adb('exec-out', 'run-as', pkg, 'cat', f'cache/{folder}/{label}.png').stdout
             if not screenshot.startswith(b'\x89PNG\r\n\x1a\n'):
                 raise RuntimeError(f'Missing native author viewport screenshot: {label}')
