@@ -1073,6 +1073,17 @@ try:
         for field, size in [('control', 128), ('channel', 64), ('heldRead', 128)]:
             if not re.fullmatch('[0-9a-f]{' + str(size) + '}', revoked_access.get(field, '')):
                 raise RuntimeError('The crossed Search evidence omitted the signed scope or held read')
+        author_lookup = json.loads(adb('exec-out', 'run-as', pkg, 'cat',
+            f'cache/{folder}/author-viewport-result.json').stdout)
+        if any(author_lookup['offscreen'][kind] != 0 or author_lookup['visible'][kind] <= 0
+               for kind in ('profile', 'registry')):
+            raise RuntimeError('Author discovery did not follow actual message visibility')
+        (evidence / 'author-viewport-result.json').write_text(json.dumps(author_lookup, indent=2))
+        for label in ('author-still-offscreen', 'author-in-viewport'):
+            screenshot = adb('exec-out', 'run-as', pkg, 'cat', f'cache/{folder}/{label}.png').stdout
+            if not screenshot.startswith(b'\x89PNG\r\n\x1a\n'):
+                raise RuntimeError(f'Missing native author viewport screenshot: {label}')
+            (evidence / f'{label}.png').write_bytes(screenshot)
         finish_record(*movies[-1])
         command(control_port, 'stop')
         host.wait(timeout=15)
