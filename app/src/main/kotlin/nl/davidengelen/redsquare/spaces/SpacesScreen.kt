@@ -38,6 +38,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.snapshots.Snapshot
 import nl.davidengelen.redsquare.feed.LocalPostNavigation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.graphics.Color
@@ -1297,6 +1299,19 @@ private fun EarlierSpaceMessages(onClick: () -> Unit, enabled: Boolean, modifier
     }
 }
 
+private class MessageAuthorPlacement {
+    val visible = mutableStateOf(false)
+    var awaitingPlacement = false
+}
+
+private fun LazyListState.isMessageVisible(messageId: String): Boolean = Snapshot.withoutReadObservation {
+    val layout = layoutInfo
+    layout.visibleItemsInfo.any { item ->
+        item.key == messageId && item.offset < layout.viewportEndOffset &&
+            item.offset + item.size > layout.viewportStartOffset
+    }
+}
+
 @Composable private fun MessageRow(message: SpaceClient.Message, canRestore: Boolean, viewportBounds: LayoutBoundsHolder,
     list: LazyListState, bodyModifier: Modifier, restore: () -> Unit,
     reply: (() -> Unit)?, canEdit: Boolean, canRemove: Boolean, canReport: Boolean, canCopyLink: Boolean, canCancel: Boolean, openOverlay: (MessageOverlay) -> Unit,
@@ -1304,8 +1319,8 @@ private fun EarlierSpaceMessages(onClick: () -> Unit, enabled: Boolean, modifier
     val savedEdit = message.change?.takeIf { it.kind == SpaceClient.MessageChangeKind.EDIT }?.text
     // Prefetched rows can render cached identity data. Only an actually
     // placed row has its own discovery subscription.
-    val visible = remember(message.id, viewportBounds) { mutableStateOf(false) }
-    ObserveVisibleMessageAuthor(message.author, visible)
+    val placement = remember(message.id, list, viewportBounds) { MessageAuthorPlacement() }
+    ObserveVisibleMessageAuthor(message.author, placement.visible)
     val name = registeredIdentity(message.author, observe = false).name
     val time = remember(message.createdAt) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(message.createdAt)) }
     val measuredBody = if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE) {
@@ -1320,10 +1335,18 @@ private fun EarlierSpaceMessages(onClick: () -> Unit, enabled: Boolean, modifier
     } else bodyModifier
     var changeCancelTooLate by remember(message.change?.operationId) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth()
+        .onPlaced {
+            if (placement.awaitingPlacement && list.isMessageVisible(message.id)) {
+                placement.awaitingPlacement = false
+                placement.visible.value = true
+            }
+        }
         .onVisibilityChanged(minFractionVisible = 0f, viewportBounds = viewportBounds) { visibleInViewport ->
             // A resized holder can report a cached row's old bounds again.
-            // Check current list placement only when visibility turns positive.
-            visible.value = visibleInViewport && list.layoutInfo.visibleItemsInfo.any { it.key == message.id }
+            // Retry on placement if this report arrives before the row is placed.
+            val isPlacedInViewport = visibleInViewport && list.isMessageVisible(message.id)
+            placement.awaitingPlacement = visibleInViewport && !isPlacedInViewport
+            placement.visible.value = isPlacedInViewport
         }
         .testTag("spaces-message"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ProfileAvatar(message.author, Modifier.size(38.dp), observe = false)
