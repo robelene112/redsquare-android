@@ -104,8 +104,16 @@ private class RegisteredIdentities(
     fun close() { scope.cancel(); pending.close(); directoryPending.close() }
 
     fun retain(publicKey: String) {
+        val existing = visible[publicKey]
+        if (existing != null) {
+            visible[publicKey] = existing + 1
+            // Another visible row shares this author's lookup and retry. A
+            // failed proof save remains eligible for an immediate fresh read.
+            if (labels[publicKey]?.saveError == true) request(publicKey)
+            return
+        }
         if (!SaitoWallet.isPublicKey(publicKey)) return
-        visible[publicKey] = (visible[publicKey] ?: 0) + 1
+        visible[publicKey] = 1
         request(publicKey)
     }
 
@@ -140,8 +148,8 @@ private class RegisteredIdentities(
         saved.forEach { (key, label) -> if (key !in labels) labels[key] = label }
     }
 
-    fun request(publicKey: String) {
-        if (!SaitoWallet.isPublicKey(publicKey)) return
+    // Called only for a key validated at its first retain.
+    private fun request(publicKey: String) {
         // A newly mounted view can retry a failed save. Other repeated rows share one result.
         if (labels[publicKey]?.saveError == false || !inFlight.add(publicKey)) return
         scope.launch {
