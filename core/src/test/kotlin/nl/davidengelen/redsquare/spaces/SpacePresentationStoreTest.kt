@@ -91,6 +91,34 @@ class SpacePresentationStoreTest {
         store.project { store.transaction { assertArrayEquals(byteArrayOf(4), get("row")) } }
     }
 
+    @Test fun repeatedForwardPageReusesAuthenticatedRowsWithinOnePresentation() {
+        val disk = AtomicRows()
+        disk.transaction {
+            put("message/020", byteArrayOf(2))
+            put("message/030", byteArrayOf(3))
+        }
+        val store = SpacePresentationStore(disk)
+        store.project { store.transaction {
+            val page = page("message/", "message/010", 2)
+            page.first().value[0] = 9
+            assertEquals(listOf<Byte>(2, 3), page("message/", "message/010", 2).map { it.value.single() })
+            put("draft/1", byteArrayOf(4))
+            assertEquals(listOf<Byte>(2, 3), page("message/", "message/010", 2).map { it.value.single() })
+            assertEquals("History and timeline share one range read", 1, disk.pageReads)
+
+            put("message/015", byteArrayOf(1))
+            assertEquals(listOf<Byte>(1, 2), page("message/", "message/010", 2).map { it.value.single() })
+            remove("message/020")
+            assertEquals(listOf<Byte>(1, 3), page("message/", "message/010", 2).map { it.value.single() })
+            assertEquals(3, disk.pageReads)
+        } }
+        disk.transaction { put("message/030", byteArrayOf(7)) }
+        store.project { store.transaction {
+            assertEquals(listOf<Byte>(1, 7), page("message/", "message/010", 2).map { it.value.single() })
+            assertEquals(4, disk.pageReads)
+        } }
+    }
+
     @Test fun aFailedWriteAndProjectionCannotRetainAChangedOrRemovedRow() {
         val disk = AtomicRows()
         disk.transaction { put("row", byteArrayOf(1)) }
@@ -99,12 +127,14 @@ class SpacePresentationStoreTest {
             assertThrows(IllegalStateException::class.java) {
                 store.project { store.transaction {
                     assertArrayEquals(byteArrayOf(1), get("row"))
+                    assertArrayEquals(byteArrayOf(1), page("row").single().value)
                     disk.failAfterRemoval = true
                     try {
                         if (deleting) remove("row") else put("row", byteArrayOf(2))
                         fail("Injected storage failure must be observable")
                     } catch (_: StorageFailure) { }
                     assertNull("Failed mutations cannot leave a stale cached row", get("row"))
+                    assertTrue("Failed mutations cannot preserve a stale page", page("row").isEmpty())
                     throw IllegalStateException("Abort the actual transaction")
                 } }
             }
@@ -139,6 +169,7 @@ class SpacePresentationStoreTest {
         private var committed = mutableMapOf<String, ByteArray>()
         val reads = mutableMapOf<String, Int>()
         var batchReads = 0
+        var pageReads = 0
         var failBatchRead = false
         var failAfterRemoval = false
         var unreadableKey: String? = null
@@ -162,9 +193,11 @@ class SpacePresentationStoreTest {
                     working.remove(key)
                     if (failAfterRemoval) { failAfterRemoval = false; throw StorageFailure() }
                 }
-                override fun page(prefix: String, cursor: String, limit: Int) = working.entries
-                    .filter { it.key.startsWith(prefix) && it.key >= cursor }.sortedBy { it.key }.take(limit)
-                    .map { SpaceClientStore.Entry(it.key, it.value.copyOf()) }
+                override fun page(prefix: String, cursor: String, limit: Int): List<SpaceClientStore.Entry> {
+                    pageReads++
+                    return working.entries.filter { it.key.startsWith(prefix) && it.key >= cursor }
+                        .sortedBy { it.key }.take(limit).map { SpaceClientStore.Entry(it.key, it.value.copyOf()) }
+                }
                 override fun pageBefore(prefix: String, before: String, limit: Int) = working.entries
                     .filter { it.key.startsWith(prefix) && it.key < before }.sortedByDescending { it.key }.take(limit)
                     .map { SpaceClientStore.Entry(it.key, it.value.copyOf()) }
