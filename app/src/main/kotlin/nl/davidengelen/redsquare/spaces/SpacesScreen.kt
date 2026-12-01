@@ -673,7 +673,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         val initialIndex = leadingItems + if (anchorIndex >= 0) anchorIndex else state.messages.size
                         val list = remember {
                             LazyListState(
-                                cacheWindow = LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 0.25f),
+                                cacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 0.5f),
                                 firstVisibleItemIndex = initialIndex,
                                 firstVisibleItemScrollOffset = if (anchorIndex >= 0) state.anchor?.offset?.coerceAtLeast(0) ?: 0 else 0,
                             )
