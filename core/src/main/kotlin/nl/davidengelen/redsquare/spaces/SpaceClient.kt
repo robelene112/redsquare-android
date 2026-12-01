@@ -1460,8 +1460,11 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
         owned()
         val prefix = "communities/"
         val limit = if (excluding == null) 1 else 2
-        fun next(cursor: String) = page(prefix, cursor, limit)
-            .firstNotNullOfOrNull { row -> row.value.toString(Charsets.UTF_8).takeUnless { it == excluding } }
+        fun next(cursor: String) = page(prefix, cursor, limit).firstNotNullOfOrNull { row ->
+            val space = row.value.toString(Charsets.UTF_8)
+            check(space.matches(ID) && row.key == prefix + space) { "Invalid stored community entry" }
+            space.takeUnless { it == excluding }
+        }
         if (after == null) next(prefix) else next(prefix + after + '\u0000') ?: next(prefix)
     }
 

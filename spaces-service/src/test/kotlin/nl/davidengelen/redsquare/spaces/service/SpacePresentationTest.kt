@@ -76,6 +76,22 @@ class SpacePresentationTest {
                     assertEquals(lastId, reader.nextRegisteredSpace(after = lastId, excluding = firstId))
                     assertEquals(listOf(2, 2), observed.limits)
                     assertEquals(firstId, reader.nextRegisteredSpace(after = unknown, excluding = null))
+                    val differentOwner = SpaceClient(owner, "fixture-node", service.publicKey, observed, clock) {
+                        error("A lookup must also validate the local owner without using the peer")
+                    }
+                    assertThrows(IllegalArgumentException::class.java) {
+                        differentOwner.nextRegisteredSpace(after = null, excluding = null)
+                    }
+                    val malformedKey = "communities/$unknown"
+                    memberStore.transaction { put(malformedKey, space.toByteArray(Charsets.UTF_8)) }
+                    try {
+                        assertThrows(IllegalStateException::class.java) {
+                            reader.nextRegisteredSpace(after = lastId, excluding = null)
+                        }
+                    } finally {
+                        memberStore.transaction { remove(malformedKey) }
+                    }
+                    assertEquals(firstId, reader.nextRegisteredSpace(after = lastId, excluding = null))
                     assertEquals(setOf(space, unrelated), reader.presentation(space).profiles.keys)
                     assertEquals(first.copy(communities = emptyList()), reader.presentation(space, includeCommunities = false))
                     try { reader.presentation("f".repeat(64)); fail("An unknown Space cannot produce a presentation") }

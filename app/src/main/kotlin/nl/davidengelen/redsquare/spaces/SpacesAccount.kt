@@ -235,7 +235,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                         flushUrgent(current)
                         current to ("spaces-unread-v1" in services)
                     }
-                    val selectedSpace = network.withLock {
+                    network.withLock {
                         mutable.value.takeUnless { it.openingDestination() }?.target()?.let { target ->
                             if (current.hasRegisteredSpace(target.space)) refreshBackground(current, target.space)
                             try {
@@ -259,7 +259,6 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                             }
                         }
                         flushUrgent(current)
-                        mutable.value.selected
                     }
                     if (!mutable.value.openingDestination()) {
                         publish(includeCommunities = canRefreshCommunityList())
@@ -277,7 +276,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                     // Only the on-screen Space is checked on every cycle. Keep
                     // membership and queued work rotating through the rest, and
                     // give an interactive read the network lock between Spaces.
-                    refreshOtherSpaces(current, selectedSpace)
+                    refreshOtherSpaces(current)
                     if (unreadSupported && wasVisible.get()) {
                         if (viewingSpaceLists()) refreshVisibleAttention(current, mutable.value.communities)
                         deliverActivity(current)
@@ -392,7 +391,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         }
     }
 
-    private suspend fun refreshOtherSpaces(current: SpaceClient, selected: String?) {
+    private suspend fun refreshOtherSpaces(current: SpaceClient) {
         fun canContinue(): Boolean {
             val view = mutable.value
             val scrolling = userScrollingConversation.get()
@@ -403,10 +402,10 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         var refreshed = false
         for (turn in 0 until 4) {
             if (!canContinue()) break
-            val space = current.nextRegisteredSpace(backgroundAfterSpace, excluding = selected) ?: break
+            val space = current.nextRegisteredSpace(backgroundAfterSpace, excluding = mutable.value.selected) ?: break
             if (!visited.add(space)) break
             val refreshedSpace = network.withLock {
-                if (!canContinue()) false else {
+                if (!canContinue() || mutable.value.selected == space) false else {
                     refreshBackground(current, space)
                     true
                 }
