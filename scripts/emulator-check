@@ -194,6 +194,10 @@ metrics = ('coldMaximumFrameMsByLaunch', 'warmCompleted', 'warmObserved', 'warmM
 print(json.dumps({label: {'source': group['source'], **{key: group['diagnostic'][key] for key in metrics}}
                   for label, group in groups.items()}, indent=2))
 PY
+    elif [[ "${SPACES_STARTUP_TRACE:-false}" == true ]]; then
+        printf '%s\n' 'Startup observer comparison on the same native APK and signed data only.' > "$evidence/scope.txt"
+        python3 "$repo_dir/scripts/spaces-scale-check" "$evidence/spaces-scale-observers" \
+            "$artifact" --diagnostic "$repo_dir" --compare-cold-observers
     else
         python3 "$repo_dir/scripts/spaces-scale-check" "$evidence/spaces-scale-calibration" "$artifact"
         printf '%s\n' 'Profileable fixture calibration on small signed data. Scale acceptance and performance timing remain separate.' > "$evidence/scope.txt"

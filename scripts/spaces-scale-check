@@ -16,7 +16,8 @@ import urllib.request
 from xml.etree import ElementTree
 from zipfile import ZipFile
 from spaces_scale_timing import (FRAME_TIMELINE_TRACE, TRACE_TARGET, analyse_trace, anchor_command_args, anchor_frames,
-                                capture_trace, complete_anchor_coverage, diagnose_scroll, fresh_hierarchy, measure, moving_frames,
+                                capture_trace, compare_cold_observers, complete_anchor_coverage, diagnose_scroll,
+                                fresh_hierarchy, measure, moving_frames,
                                 unexplained_displacement)
 
 repo = Path(__file__).resolve().parent.parent
@@ -26,7 +27,11 @@ parser.add_argument('apk', type=Path)
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument('--full', action='store_true')
 mode.add_argument('--diagnostic', type=Path, metavar='BUILD_CHECKOUT')
+parser.add_argument('--compare-cold-observers', action='store_true',
+                    help='Compare native startup observers on the same APK')
 options = parser.parse_args()
+if options.compare_cold_observers and not options.diagnostic:
+    parser.error('--compare-cold-observers requires --diagnostic')
 evidence = options.evidence.resolve()
 apk = options.apk.resolve()
 full = options.full
@@ -138,7 +143,7 @@ with host_dir as temporary, (evidence / 'host.log').open('wb') as host_log:
         receipt = json.loads(observed[0])
         if receipt['manifestSha256'] != sha(fixture / 'fixture.json') or receipt['authenticatedLocalRows'] != expected_rows:
             raise RuntimeError('Android imported a different fixture')
-        def open_fixture(open_log, screen_log, seconds):
+        def open_fixture(open_log, screen_log, seconds, *, observe_after_read=False):
             adb('shell', 'am', 'force-stop', package)
             reads_before_open = request('status')['readRequests']
             launch = ['am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', endpoints['hotLink'],
@@ -146,6 +151,14 @@ with host_dir as temporary, (evidence / 'host.log').open('wb') as host_log:
             (evidence / open_log).write_bytes(adb('shell', shlex.join(launch), timeout=seconds))
             deadline = time.monotonic() + seconds
             latest = f"record {manifest['hotChannelMessages']}.".encode()
+            if observe_after_read:
+                while request('status')['readRequests'] <= reads_before_open:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError('The owned peer did not observe the startup read')
+                    time.sleep(.15)
+                # Same stopwatch, route and native validation. Only the first
+                # UIAutomator query waits for the app's initial content draw.
+                time.sleep(1)
             while True:
                 document = fresh_hierarchy(adb, '/sdcard/spaces-scale-smoke.xml', evidence / screen_log)
                 if (document is not None and b'Benchmark Space 001' in document and latest in document and
@@ -166,14 +179,17 @@ with host_dir as temporary, (evidence / 'host.log').open('wb') as host_log:
             'independentArrival': None if options.diagnostic else request('arrival'),
             'nativeAndIndependentService': request('status'),
             'device': adb('shell', 'getprop', 'ro.build.fingerprint').decode().strip(),
-            'mode': 'paired performance diagnostics only' if options.diagnostic else
+            'mode': 'native startup observer comparison only' if options.compare_cold_observers else
+                'paired performance diagnostics only' if options.diagnostic else
                 'owned release-equivalent timing' if full else 'profileable calibration only',
             'qualifiesForTimedRuns': full,
         }
-        if options.diagnostic:
-            reference = json.loads(baseline.read_text())
-            if reference['device'] != summary['device']:
-                raise RuntimeError('Diagnostic image differs from the frozen timing environment')
+        if options.diagnostic and json.loads(baseline.read_text())['device'] != summary['device']:
+            raise RuntimeError('Diagnostic image differs from the frozen timing environment')
+        if options.compare_cold_observers:
+            summary['diagnostic'] = compare_cold_observers(adb, evidence, package, open_fixture,
+                json.loads(contract.read_text())['thresholds'])
+        elif options.diagnostic:
             with ZipFile(apk) as installed:
                 rules_path = 'assets/dexopt/baseline.prof'
                 if rules_path in installed.namelist():

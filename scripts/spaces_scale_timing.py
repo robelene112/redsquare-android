@@ -297,6 +297,38 @@ def sample_hwui_frames(shell, evidence, package, name, ceiling, allow_empty=Fals
         time.sleep(.15)
 
 
+def compare_cold_observers(adb, evidence, package, open_fixture, thresholds):
+    """Observe the same cold APK with and without early hierarchy queries."""
+    def shell(*parts):
+        return adb('shell', shlex.join(parts)).decode()
+
+    order = ('immediate', 'after-read', 'after-read', 'immediate',
+             'after-read', 'immediate', 'immediate', 'after-read')
+    config = FRAME_TIMELINE_TRACE.replace('  atrace_categories: "gfx"', '''
+  ftrace_events: "sched/sched_switch"
+  ftrace_events: "sched/sched_waking"
+  atrace_categories: "gfx"''')
+    config += 'duration_ms: 240000\nwrite_into_file: true\nfile_write_period_ms: 5000\n'
+    stages = {}
+    observations = []
+    with capture_trace(adb, evidence, config):
+        for trial, mode in enumerate(order, 1):
+            name = f'cold-{trial}-{mode}'
+            shell('am', 'force-stop', package)
+            shell('dumpsys', 'gfxinfo', package, 'reset')
+            open_fixture(f'{name}-launch.txt', f'{name}.xml', 30, observe_after_read=mode == 'after-read')
+            pid = int(shell('pidof', package))
+            sample, _, _, coverage = sample_hwui_frames(
+                shell, evidence, package, name, thresholds['noFrameAtOrAboveMs'], verify_complete=True)
+            stages[name] = coverage
+            worst = max(sample, key=lambda frame: frame['durationMs'])
+            observations.append({'stage': name, 'observer': mode, 'pid': pid, 'maximumMs': worst['durationMs'],
+                                 'hwuiToken': worst['timelineId']})
+    if len({item['pid'] for item in observations}) != len(order):
+        raise RuntimeError('Startup observer comparison did not use independent cold processes')
+    return {'launches': observations, 'frameworkFramesByStage': stages}
+
+
 def diagnose_scroll(adb, evidence, package, open_fixture, thresholds):
     """Measure the native cold route and a short scroll series on one owned device."""
     def shell(*parts):
