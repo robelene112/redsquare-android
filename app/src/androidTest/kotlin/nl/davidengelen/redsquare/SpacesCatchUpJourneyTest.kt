@@ -378,19 +378,20 @@ class SpacesCatchUpJourneyTest {
                 marker.assertIsDisplayed()
                 capture("author-in-viewport")
                 val duplicate = if (android.os.Build.VERSION.SDK_INT == 29) {
-                    // This viewport fits both rows. Keep the original author
-                    // visible and bring one more row from that author into view.
+                    // The original row can still show its author even if its
+                    // message text moves below the viewport.
+                    val originalRow = ui.onNode(hasTestTag("spaces-message") and hasAnyDescendant(hasText(markerText)))
                     val second = ui.onNodeWithText("Viewport proof message ${index - 1}")
                     assertFalse(second.isDisplayed())
                     val settleUntil = android.os.SystemClock.uptimeMillis() + 1_000
                     ui.waitUntil(4_000) { android.os.SystemClock.uptimeMillis() >= settleUntil }
                     val before = request("author-queries")
                     list.performScrollToIndex(index - 1)
-                    ui.waitUntil(8_000) { second.isDisplayed() && marker.isDisplayed() }
+                    ui.waitUntil(8_000) { second.isDisplayed() && originalRow.isDisplayed() }
                     val duplicateUntil = android.os.SystemClock.uptimeMillis() + 1_000
                     ui.waitUntil(4_000) { android.os.SystemClock.uptimeMillis() >= duplicateUntil }
                     second.assertIsDisplayed()
-                    marker.assertIsDisplayed()
+                    originalRow.assertIsDisplayed()
                     val after = request("author-queries")
                     capture("author-two-visible-rows")
                     assertEquals("Visible rows of one author share the active Registry lookup",
