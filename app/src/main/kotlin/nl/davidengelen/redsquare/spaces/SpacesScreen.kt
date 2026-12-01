@@ -20,6 +20,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
@@ -40,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import nl.davidengelen.redsquare.feed.LocalPostNavigation
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -1650,11 +1652,19 @@ private val spaceReactionChoices = listOf("👍", "❤️", "🔥", "🎉", "�
 }
 
 @Composable private fun ThreadReplyButton(count: Long, reply: () -> Unit) {
-    TextButton(onClick = reply, modifier = Modifier.heightIn(min = 48.dp)) {
-        Icon(painterResource(R.drawable.ic_chat), null, Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
+    // Every ordinary chat message has this transparent action. Use one layout
+    // and allocate its ripple interaction only when the reader uses the button.
+    val color = ButtonDefaults.textButtonColors().contentColor
+    Row(Modifier.heightIn(min = 48.dp).widthIn(min = ButtonDefaults.MinWidth)
+        .clip(ButtonDefaults.shape)
+        .clickable(interactionSource = null, indication = ripple(), role = Role.Button, onClick = reply)
+        .padding(ButtonDefaults.TextButtonContentPadding),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(R.drawable.ic_chat), null, Modifier.size(18.dp), tint = color)
         Text(if (count == 0L) stringResource(R.string.spaces_reply_in_thread)
-            else pluralStringResource(R.plurals.social_reply_count, count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), count))
+            else pluralStringResource(R.plurals.social_reply_count, count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), count),
+            color = color, style = MaterialTheme.typography.labelLarge)
     }
 }
 
