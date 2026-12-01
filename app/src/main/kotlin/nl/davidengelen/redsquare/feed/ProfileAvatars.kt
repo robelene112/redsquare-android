@@ -3,6 +3,8 @@ package nl.davidengelen.redsquare.feed
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -60,9 +62,22 @@ internal fun ProfileAvatar(author: String, modifier: Modifier, verified: SaitoPr
     Box(modifier.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         // A node or identity change starts fresh, including the outgoing animation's pixels.
         key(avatars, author) {
-            Crossfade(picture, Modifier.fillMaxSize().clearAndSetSemantics { }, tween(AppSpacing.transitionMillis), label = "Profile picture") { bitmap ->
-                if (bitmap == null) GeneratedProfilePicture(author, Modifier.fillMaxSize())
-                else Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            var hasShownPicture by remember { mutableStateOf(picture != null) }
+            val imageArea = Modifier.fillMaxSize().clearAndSetSemantics { }
+            if (picture == null && !hasShownPicture) {
+                GeneratedProfilePicture(author, imageArea)
+            } else {
+                // Start with the generated image if the picture arrived after mounting.
+                val fade = remember { MutableTransitionState(picture.takeIf { hasShownPicture }) }
+                SideEffect { hasShownPicture = true }
+                fade.targetState = picture
+                rememberTransition(fade, label = "Profile picture").Crossfade(
+                    modifier = imageArea,
+                    animationSpec = tween(AppSpacing.transitionMillis),
+                ) { bitmap ->
+                    if (bitmap == null) GeneratedProfilePicture(author, Modifier.fillMaxSize())
+                    else Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
             }
         }
         if (showRetry && state?.failed == true) FilledTonalIconButton(onClick = { avatars.retry(author) }, Modifier.size(48.dp)) {
