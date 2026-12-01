@@ -61,10 +61,7 @@ class StoreRentalAccessPreviewTest {
                 saveAs.performScrollTo().assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
                 // In a narrow viewport the confirmation can push the export
                 // button offscreen. Observe both in the same visit to Vault.
-                ui.waitUntil(15_000) {
-                    ui.onAllNodesWithText("File saved").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
-                }
-                ui.onNodeWithText("File saved").performScrollTo().assertIsDisplayed()
+                ui.waitUntil(15_000) { ui.onNodeWithText("File saved").isDisplayed() }
                 androidx.test.espresso.intent.Intents.intended(
                     androidx.test.espresso.intent.matcher.IntentMatchers.hasAction(android.content.Intent.ACTION_CREATE_DOCUMENT)
                 )
