@@ -346,7 +346,12 @@ jobs:
           if [[ "$SPACES_SCALE_SMOKE" == true || "$SPACES_SCALE_FULL" == true ]]; then
             [[ "$SPACES_SCALE_SMOKE" == false || "$SPACES_SCALE_FULL" == false ]]
             [[ "$VERIFICATION_SCOPE" == spaces-journey-android17 && "$SPACES_CATCH_UP" == false ]]
-            ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" -PspacesScaleFixture=true :spaces-service:writeHostFixtureClasspath :app:assemblePerformance :app:assemblePerformanceAndroidTest
+            scale_tracing=()
+            if [[ "$SPACES_SCALE_SMOKE" == true && "$SPACES_STARTUP_TRACE" == true ]]; then
+              [[ -z "$SPACES_SCALE_COMPARE" ]]
+              scale_tracing=(-PscrollCompositionTracing=true)
+            fi
+            ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" -PspacesScaleFixture=true "${scale_tracing[@]}" :spaces-service:writeHostFixtureClasspath :app:assemblePerformance :app:assemblePerformanceAndroidTest
           elif [[ "$VERIFICATION_SCOPE" == scroll-profile* ]]; then
             ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" -PscrollCompositionTracing=true :app:assemblePerformance
           elif [[ "$VERIFICATION_SCOPE" == full* || "$VERIFICATION_SCOPE" == source || "$VERIFICATION_SCOPE" == release-tail* ]]; then

@@ -194,6 +194,10 @@ metrics = ('coldMaximumFrameMsByLaunch', 'warmCompleted', 'warmObserved', 'warmM
 print(json.dumps({label: {'source': group['source'], **{key: group['diagnostic'][key] for key in metrics}}
                   for label, group in groups.items()}, indent=2))
 PY
+    elif [[ "${SPACES_STARTUP_TRACE:-false}" == true ]]; then
+        printf '%s\n' 'Composition and scheduler attribution on the small signed dataset only.' > "$evidence/scope.txt"
+        python3 "$repo_dir/scripts/spaces-scale-check" "$evidence/spaces-scale-attribution" \
+            "$artifact" --diagnostic "$repo_dir" --attribute-frames
     else
         python3 "$repo_dir/scripts/spaces-scale-check" "$evidence/spaces-scale-calibration" "$artifact"
         printf '%s\n' 'Profileable fixture calibration on small signed data. Scale acceptance and performance timing remain separate.' > "$evidence/scope.txt"

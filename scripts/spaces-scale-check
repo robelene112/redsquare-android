@@ -26,7 +26,10 @@ parser.add_argument('apk', type=Path)
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument('--full', action='store_true')
 mode.add_argument('--diagnostic', type=Path, metavar='BUILD_CHECKOUT')
+parser.add_argument('--attribute-frames', action='store_true', help='Collect Compose and scheduler diagnostic traces')
 options = parser.parse_args()
+if options.attribute_frames and not options.diagnostic:
+    parser.error('--attribute-frames requires --diagnostic')
 evidence = options.evidence.resolve()
 apk = options.apk.resolve()
 full = options.full
@@ -166,7 +169,8 @@ with host_dir as temporary, (evidence / 'host.log').open('wb') as host_log:
             'independentArrival': None if options.diagnostic else request('arrival'),
             'nativeAndIndependentService': request('status'),
             'device': adb('shell', 'getprop', 'ro.build.fingerprint').decode().strip(),
-            'mode': 'paired performance diagnostics only' if options.diagnostic else
+            'mode': 'native frame attribution only' if options.attribute_frames else
+                'paired performance diagnostics only' if options.diagnostic else
                 'owned release-equivalent timing' if full else 'profileable calibration only',
             'qualifiesForTimedRuns': full,
         }
@@ -189,7 +193,7 @@ with host_dir as temporary, (evidence / 'host.log').open('wb') as host_log:
                 return re.findall(r'\[status=([a-z-]+)\]', status[1]) if status else []
             summary['artCompilationBefore'] = capture_art_status('before')
             summary['diagnostic'] = diagnose_scroll(adb, evidence, package, open_fixture,
-                json.loads(contract.read_text())['thresholds'])
+                json.loads(contract.read_text())['thresholds'], attribute_frames=options.attribute_frames)
             summary['artCompilationAfter'] = capture_art_status('after')
             (evidence / 'application-logcat.txt').write_bytes(adb('logcat', '-d', '-v', 'threadtime', '-s',
                 'SpacesAccount138:D', 'SpacesScaleProof:I', 'AndroidRuntime:E', '*:S'))

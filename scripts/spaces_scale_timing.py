@@ -22,7 +22,7 @@ TAG = 'SpacesScaleProof'
 PERFETTO_RELEASE = 'https://github.com/google/perfetto/releases/download/v59.1/linux-amd64.zip'
 PERFETTO_SHA256 = '7deb8c2572c6ae7ec80cd719d388041079827b0c44a1659694d5d88faa4f501e'
 TRACE_TARGET = '/data/misc/perfetto-traces/spaces-scale.pftrace'
-FRAME_TIMELINE_TRACE = '''
+FRAME_TIMELINE_SOURCES = '''
 buffers { size_kb: 32768 fill_policy: RING_BUFFER }
 buffers { size_kb: 32768 fill_policy: RING_BUFFER }
 data_sources { config { name: "android.surfaceflinger.frametimeline" target_buffer: 0 } }
@@ -30,12 +30,24 @@ data_sources { config { name: "linux.process_stats" target_buffer: 1 process_sta
   scan_all_processes_on_start: true
   proc_stats_poll_ms: 5000
 } } }
-data_sources { config { name: "linux.ftrace" target_buffer: 0 ftrace_config {
+'''
+FRAME_FTRACE_CONFIG = '''
   atrace_categories: "gfx"
   atrace_categories: "view"
   atrace_apps: "nl.davidengelen.redsquare.performance"
-} } }
 '''
+FRAME_TIMELINE_TRACE = FRAME_TIMELINE_SOURCES + (
+    'data_sources { config { name: "linux.ftrace" target_buffer: 0 ftrace_config {'
+    + FRAME_FTRACE_CONFIG + '} } }\n'
+)
+FRAME_ATTRIBUTION_TRACE = FRAME_TIMELINE_SOURCES + '''
+data_sources { config { name: "track_event" target_buffer: 1 } }
+data_sources { config { name: "linux.ftrace" target_buffer: 0 ftrace_config {
+  ftrace_events: "sched/sched_switch"
+  ftrace_events: "sched/sched_waking"
+  ftrace_events: "power/cpu_frequency"
+  atrace_categories: "dalvik"
+''' + FRAME_FTRACE_CONFIG + '} } }\n'
 
 
 def anchor_command_args(package, operation, *extras):
@@ -297,7 +309,7 @@ def sample_hwui_frames(shell, evidence, package, name, ceiling, allow_empty=Fals
         time.sleep(.15)
 
 
-def diagnose_scroll(adb, evidence, package, open_fixture, thresholds):
+def diagnose_scroll(adb, evidence, package, open_fixture, thresholds, *, attribute_frames=False):
     """Measure the native cold route and a short scroll series on one owned device."""
     def shell(*parts):
         return adb('shell', shlex.join(parts)).decode()
@@ -321,7 +333,9 @@ def diagnose_scroll(adb, evidence, package, open_fixture, thresholds):
 
     cold_pids = []
     cold_frames = []
-    config = FRAME_TIMELINE_TRACE + 'duration_ms: 180000\nwrite_into_file: true\nfile_write_period_ms: 5000\n'
+    config = FRAME_ATTRIBUTION_TRACE if attribute_frames else FRAME_TIMELINE_TRACE
+    duration = 240000 if attribute_frames else 180000
+    config += f'duration_ms: {duration}\nwrite_into_file: true\nfile_write_period_ms: 5000\n'
     with capture_trace(adb, evidence, config):
         for trial in range(1, 4):
             name = f'cold-{trial}'
@@ -332,6 +346,15 @@ def diagnose_scroll(adb, evidence, package, open_fixture, thresholds):
             cold_frames.append(max(frame['durationMs'] for frame in observe(name)))
         if len(set(cold_pids)) != len(cold_pids):
             raise RuntimeError('Cold diagnostic launches did not use distinct processes')
+
+        if attribute_frames:
+            # The handshake enables Compose in the current process. Android and
+            # scheduler events cover all cold launches, Compose spans cover warm scroll.
+            tracing = shell('am', 'broadcast', '-a', 'androidx.tracing.perfetto.action.ENABLE_TRACING',
+                            '-n', f'{package}/androidx.tracing.perfetto.TracingReceiver').strip()
+            (evidence / 'composition-tracing.txt').write_text(tracing + '\n')
+            if not re.search(r'Broadcast completed: result=[12](?:,|$)', tracing):
+                raise RuntimeError('AndroidX did not enable Compose runtime tracing')
 
         previous_history = 'General • Benchmark Space 001 • record '.encode()
         latest = previous_history + b'384.'
