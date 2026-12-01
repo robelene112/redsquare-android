@@ -48,7 +48,7 @@ class StoreRentalAccessPreviewTest {
                     .respondWith(android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK, android.content.Intent().setData(destination).addFlags(android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)))
                 payAndOpen(scene, device)
                 ui.waitUntil(15_000) { ui.onAllNodes(hasText("Keep offline") and isEnabled()).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
-            ui.onNodeWithText("Keep offline").performScrollTo().performClick()
+                ui.onNodeWithText("Keep offline").performScrollTo().performClick()
                 ui.waitUntil(15_000) { ui.onNodeWithText("Available offline").isDisplayed() }
                 val provider = requireNotNull(scene.rental)
                 assertEquals(1, provider.checkouts)
@@ -57,13 +57,23 @@ class StoreRentalAccessPreviewTest {
                 ui.waitUntil(15_000) { ui.onNodeWithText("Upload notes.txt").isDisplayed() }
                 assertEquals(reads, provider.reads)
                 provider.time = OwnedStoreRentalFixture.Time.AFTER; provider.available = false
-                ui.onNodeWithText("Save as…").performScrollTo().performClick()
-                ui.waitUntil(15_000) { ui.onNodeWithText("File saved").isDisplayed() && ui.onNode(hasText("Save as…") and isEnabled()).isDisplayed() }
+                val saveAs = ui.onNode(hasText("Save as…") and hasClickAction())
+                saveAs.performScrollTo().assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
+                // In a narrow viewport the confirmation can push the export
+                // button offscreen. Observe both in the same visit to Vault.
+                ui.waitUntil(15_000) {
+                    ui.onAllNodesWithText("File saved").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+                }
+                ui.onNodeWithText("File saved").performScrollTo().assertIsDisplayed()
+                androidx.test.espresso.intent.Intents.intended(
+                    androidx.test.espresso.intent.matcher.IntentMatchers.hasAction(android.content.Intent.ACTION_CREATE_DOCUMENT)
+                )
                 val expected = java.util.Base64.getDecoder().decode(scene.node.reference.getAsJsonObject("rentalAccess").get("contentsBase64").asString)
                 assertArrayEquals(expected, context.contentResolver.openInputStream(destination)!!.use { it.readBytes() })
                 assertEquals(reads, provider.reads); assertEquals(1, provider.checkouts)
                 assertEquals(1, scene.node.peer.transactions.size)
                 captureNativeScreen(File(scene.evidence, "rental-cached-exact-export-after-expiry-outage.png"))
+                saveAs.performScrollTo().assertIsDisplayed().assertIsEnabled()
             } finally { androidx.test.espresso.intent.Intents.release() }
         }
     }
