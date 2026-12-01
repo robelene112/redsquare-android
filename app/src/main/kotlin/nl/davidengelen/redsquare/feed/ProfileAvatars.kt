@@ -3,6 +3,7 @@ package nl.davidengelen.redsquare.feed
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
@@ -48,6 +49,7 @@ internal fun ProfileAvatarScope(wallet: SaitoWallet?, backend: SaitoBackend?, en
 }
 
 /** Unverified editor previews continue using ProfileImage and never enter this shared source. */
+@OptIn(ExperimentalAnimationApi::class)
 @Composable
 internal fun ProfileAvatar(author: String, modifier: Modifier, verified: SaitoProfile? = null,
     showRetry: Boolean = false, cachedOnly: Boolean = false, observe: Boolean = true) {
