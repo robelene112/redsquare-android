@@ -42,8 +42,11 @@ import nl.davidengelen.redsquare.feed.LocalPostNavigation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LayoutBoundsHolder
+import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
@@ -79,7 +82,9 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onCompletion
 import nl.davidengelen.redsquare.R
+import nl.davidengelen.redsquare.feed.ObserveProfileAvatar
 import nl.davidengelen.redsquare.feed.ProfileAvatar
+import nl.davidengelen.redsquare.registry.ObserveRegisteredIdentity
 import nl.davidengelen.redsquare.registry.registeredIdentity
 import nl.davidengelen.redsquare.ui.AppSpacing
 import nl.davidengelen.redsquare.ui.CompactWritingField
@@ -671,6 +676,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 firstVisibleItemScrollOffset = if (anchorIndex >= 0) state.anchor?.offset?.coerceAtLeast(0) ?: 0 else 0,
                             )
                         }
+                        val conversationBounds = remember(list) { LayoutBoundsHolder() }
                         var initialPage by remember { mutableStateOf(true) }
                         var focusedThreadBody by remember { mutableStateOf<String?>(null) }
                         val latestMessage = state.messages.lastOrNull()
@@ -788,7 +794,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         } else if (state.messages.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth().padding(AppSpacing.screen), contentAlignment = Alignment.Center) {
                             Text(stringResource(if (state.hasEarlier) R.string.spaces_no_recent_messages else R.string.spaces_no_messages),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else LazyColumn(Modifier.weight(1f).fillMaxWidth().then(
+                        } else LazyColumn(Modifier.weight(1f).fillMaxWidth().layoutBounds(conversationBounds).then(
                             if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE)
                                 SpacesScaleMeasurement.viewportModifier(list) else Modifier), state = list,
                             contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = 8.dp),
@@ -797,22 +803,12 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 EarlierSpaceMessages(account::olderMessages, !state.working, Modifier.fillMaxWidth())
                             }
                             items(state.messages, key = { it.id }) { message ->
-                                // The lazy cache can compose a row before it is placed in this viewport.
-                                val observeAuthor by remember(list, message.id) {
-                                    derivedStateOf {
-                                        val layout = list.layoutInfo
-                                        layout.visibleItemsInfo.any { item ->
-                                            item.key == message.id && item.offset < layout.viewportEndOffset &&
-                                                item.offset + item.size > layout.viewportStartOffset
-                                        }
-                                    }
-                                }
                                 val accepted = !message.pending && !message.rejected && !message.cancelled
                                 val own = message.author == account.ownerKey
                                 val requestedBody = state.scrollToMessage?.takeIf { it.showBody }?.id
                                 val showBody = message.id == (requestedBody ?: initialThreadBody?.takeIf { initialPage })
                                 MessageRow(message, state.draft.isEmpty() && !state.working,
-                                    observeAuthor = observeAuthor,
+                                    viewportBounds = conversationBounds,
                                     bodyModifier = if (showBody) Modifier.bringIntoViewRequester(messageBody) else Modifier,
                                     restore = { account.restoreUnsentDraft(message.id) },
                                     reply = if (accepted && threadParent == null && (!message.deleted || message.replyCount > 0))
@@ -1294,11 +1290,23 @@ private fun EarlierSpaceMessages(onClick: () -> Unit, enabled: Boolean, modifier
     }
 }
 
-@Composable private fun MessageRow(message: SpaceClient.Message, canRestore: Boolean, observeAuthor: Boolean, bodyModifier: Modifier, restore: () -> Unit,
+@Composable private fun ObserveVisibleMessageAuthor(author: String, visible: State<Boolean>) {
+    if (visible.value) {
+        ObserveRegisteredIdentity(author)
+        ObserveProfileAvatar(author)
+    }
+}
+
+@Composable private fun MessageRow(message: SpaceClient.Message, canRestore: Boolean, viewportBounds: LayoutBoundsHolder,
+    bodyModifier: Modifier, restore: () -> Unit,
     reply: (() -> Unit)?, canEdit: Boolean, canRemove: Boolean, canReport: Boolean, canCopyLink: Boolean, canCancel: Boolean, openOverlay: (MessageOverlay) -> Unit,
     cancelChange: ((String, (Boolean) -> Unit) -> Unit)?, react: ((String) -> Unit)?, savingReaction: String?, working: Boolean) {
     val savedEdit = message.change?.takeIf { it.kind == SpaceClient.MessageChangeKind.EDIT }?.text
-    val name = registeredIdentity(message.author, observe = observeAuthor).name
+    // Prefetched rows can render cached identity data. Only an actually
+    // placed row has its own discovery subscription.
+    val visible = remember(message.id, viewportBounds) { mutableStateOf(false) }
+    ObserveVisibleMessageAuthor(message.author, visible)
+    val name = registeredIdentity(message.author, observe = false).name
     val time = remember(message.createdAt) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(message.createdAt)) }
     val measuredBody = if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE) {
         val anchor = remember(message.id, message.text) { SpacesScaleMeasurement.anchorRow(message.id, message.text) }
@@ -1311,8 +1319,10 @@ private fun EarlierSpaceMessages(onClick: () -> Unit, enabled: Boolean, modifier
         } else bodyModifier
     } else bodyModifier
     var changeCancelTooLate by remember(message.change?.operationId) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().testTag("spaces-message"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        ProfileAvatar(message.author, Modifier.size(38.dp), observe = observeAuthor)
+    Row(Modifier.fillMaxWidth()
+        .onVisibilityChanged(minFractionVisible = 0f, viewportBounds = viewportBounds) { visible.value = it }
+        .testTag("spaces-message"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ProfileAvatar(message.author, Modifier.size(38.dp), observe = false)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
