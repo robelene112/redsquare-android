@@ -600,6 +600,9 @@ class SpacesCatchUpJourneyTest {
                     !hasAnyAncestor(hasScrollToNodeAction()))
                 assertTarget(hasText("Community information") and hasClickAction())
                 assertTarget(hasText("My Spaces") and hasClickAction())
+                if (viewportId == "V02" || viewportId == "V03") {
+                    assertTarget(hasText(context.getString(R.string.connection_details)) and hasClickAction())
+                }
                 val stableBounds = button.getUnclippedBoundsInRoot()
                 val switcherDescription = By.desc("Switch Space or channel")
                 // Advance Compose's test clock while the native dialog relinquishes its window.

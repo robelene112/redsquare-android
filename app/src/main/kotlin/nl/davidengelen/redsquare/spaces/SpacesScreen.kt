@@ -453,10 +453,16 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
             val keyboardInLayout = imeVisible || (shortWindow && screenHeight - height >= 96.dp)
             val compactReading = compactConfiguration || shortWindow
             val compactTyping = state.selected != null && keyboardInLayout && height < 290.dp
-            val visibleRoom = if (!channelAccessOpen && !membersOpen && !reportsOpen && !searchOpen && !state.loadingChannel && selected != null &&
+            val showsChannel = !channelAccessOpen && !membersOpen && !reportsOpen && !searchOpen
+            val visibleRoom = if (showsChannel && !state.loadingChannel && selected != null &&
                 channel?.profile?.kind == SpaceChannelKind.VOICE) SpacesAccount.Target(selected.id, channel.id) else null
             val compactRoom = visibleRoom != null && shortWindow
-            chrome(keyboardInLayout, visibleRoom, compactRoom)
+            val channelKind = channel?.profile?.kind
+            // In a short reading window the separate status strip can leave
+            // room for the bottom of a message without its body.
+            val compactConversation = shortWindow && showsChannel && selected != null &&
+                (channelKind == SpaceChannelKind.CHAT || channelKind == SpaceChannelKind.ANNOUNCEMENT)
+            chrome(keyboardInLayout, visibleRoom, compactRoom || compactConversation)
             if (channelAccessOpen && selected != null) Box(Modifier.weight(1f)) {
                 SpaceChannelAccessPage(account, state) { channelAccessRoute = null; informationOpen = true }
             }
@@ -505,7 +511,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.weight(1f).semantics { contentDescription = menu; role = Role.Button; heading(); stateDescription = title }) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp,
-                            vertical = if (compactRoom) 2.dp else if (compactReading) 6.dp else 12.dp), verticalAlignment = Alignment.CenterVertically,
+                            vertical = if (compactRoom || compactConversation) 2.dp else if (compactReading) 6.dp else 12.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Column(Modifier.weight(1f)) {
                                 Text(selected?.name ?: profile?.name.orEmpty(), style = MaterialTheme.typography.labelSmall,
@@ -891,7 +897,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         } else if (profile?.visibility != SpaceVisibility.PUBLIC || selected.joined) {
                             HorizontalDivider()
                             Row(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen,
-                                vertical = if (compactTyping) 0.dp else 8.dp), verticalAlignment = Alignment.Bottom,
+                                vertical = if (compactTyping) 0.dp else if (compactConversation) 4.dp else 8.dp), verticalAlignment = Alignment.Bottom,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 val edit = { draft: String -> account.editDraft(selected.id, selected.channel, draft, target.thread) }
                                 val enabled = !state.savingNavigation && !state.loadingChannel

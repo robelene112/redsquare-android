@@ -52,7 +52,7 @@ internal fun AppHeader(node: String?, owner: String?, module: AppModule, walletE
     var appsOpen by remember { mutableStateOf(false) }
     var accountOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.fillMaxWidth().heightIn(min = if (showNodeStatus) 60.dp else 48.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
             Box(Modifier.weight(1f)) {
                 OutlinedButton(onClick = { appsOpen = true }, enabled = walletEnabled, modifier = Modifier.heightIn(min = 48.dp)
@@ -98,6 +98,9 @@ internal fun AppHeader(node: String?, owner: String?, module: AppModule, walletE
                         }
                     }
                 }
+            }
+            if (node != null && !showNodeStatus) {
+                FrameIconButton(R.drawable.ic_info, stringResource(R.string.connection_details), onClick = onConnectionDetails)
             }
             Box {
                 IconButton(onClick = { accountOpen = true },

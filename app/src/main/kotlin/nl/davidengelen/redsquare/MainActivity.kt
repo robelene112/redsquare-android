@@ -752,7 +752,7 @@ class MainActivity : ComponentActivity() {
                     fun closeWallet() {
                         walletExport.cancel(); walletImport.cancel(); walletOpen = false
                     }
-                    val renderAppHeader: @Composable (Boolean, Boolean) -> Unit = { hideForKeyboard, compactRoom ->
+                    val renderAppHeader: @Composable (Boolean, Boolean) -> Unit = { hideForKeyboard, compactHeader ->
                         val navigationEnabled = !postNavigation.transitioning && !savingBackend &&
                             !walletImport.busy && !walletExport.busy
                         if (!hideForKeyboard && !keyboardVisible) AppHeader(visibleBackend?.domain, address, module,
@@ -774,7 +774,7 @@ class MainActivity : ComponentActivity() {
                                 if (walletOpen) closeWallet()
                                 settingsOpen = false; settingsCategory = null
                             } },
-                            onConnectionDetails = { connectionDetailsOpen = true }, blocks = nodeBlock, showNodeStatus = !compactRoom,
+                            onConnectionDetails = { connectionDetailsOpen = true }, blocks = nodeBlock, showNodeStatus = !compactHeader,
                             registryAuthority = visibleBackend?.let { RegistryAuthority.fromIntent(intent, FeedEndpoints.fromIntent(intent, it)) }
                                 ?: nl.davidengelen.redsquare.saito.SaitoRegistry.REGISTRAR)
                         nl.davidengelen.redsquare.ui.InlineStatus(
@@ -792,13 +792,13 @@ class MainActivity : ComponentActivity() {
                                 else selectModule(AppModule.SPACES) { spacesAccount?.select(room.space, room.channel) }
                             }
                     }
-                    val renderChrome: @Composable (Boolean, Boolean, nl.davidengelen.redsquare.spaces.SpacesAccount.Target?, Boolean, Boolean) -> Unit = { isHome, hideModuleHeader, roomInView, compactRoom, inlineWritingCall ->
-                        renderAppHeader(hideModuleHeader, compactRoom)
+                    val renderChrome: @Composable (Boolean, Boolean, nl.davidengelen.redsquare.spaces.SpacesAccount.Target?, Boolean, Boolean) -> Unit = { isHome, hideModuleHeader, roomInView, compactHeader, inlineWritingCall ->
+                        renderAppHeader(hideModuleHeader, compactHeader)
                         if (!inlineWritingCall)
                             activeCall(roomInView, keyboardVisible || (module == AppModule.SPACES && hideModuleHeader), false)
                         InlineStatus(if (talkReturnExpired) stringResource(R.string.talk_return_expired) else null, StatusTone.INFO)
                         nl.davidengelen.redsquare.ui.BetaUpdateNotice(
-                            updateAvailable && !keyboardVisible && !hideModuleHeader && !compactRoom) {
+                            updateAvailable && !keyboardVisible && !hideModuleHeader && !compactHeader) {
                             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PreviewUpdates.REVIEW_PAGE)))
                         }
                         if (publishingAgreement.savedNotice) Text(stringResource(R.string.publishing_saved),
@@ -924,7 +924,7 @@ class MainActivity : ComponentActivity() {
                                                                     val spaceDestination = scopedSpaceDestination
                                                                     val invitation = pendingSpaceInvitation
                                                                     nl.davidengelen.redsquare.spaces.SpacesScreen(account, Modifier.fillMaxSize(),
-                                                                        chrome = { keyboardInLayout, room, compactRoom -> renderChrome(false, keyboardInLayout, room, compactRoom, false) },
+                                                                        chrome = { keyboardInLayout, room, compactHeader -> renderChrome(false, keyboardInLayout, room, compactHeader, false) },
                                                                         onProfile = { openSpaceMember(it, false) }, onMessage = { openSpaceMember(it, true) },
                                                                         onOpenNode = ::openSpaceNode, invitation = invitation,
                                                                         externalDestination = spaceDestination,
