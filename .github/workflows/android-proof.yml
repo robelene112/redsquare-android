@@ -392,6 +392,51 @@ jobs:
         run: |
           [[ "$(git rev-parse HEAD)" == "${SPACES_SCALE_COMPARE#paired:}" ]]
           ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" -PspacesScaleFixture=true :app:assemblePerformance :app:assemblePerformanceAndroidTest
+      - name: Check that the Spaces row ART rules match the hosted compilation
+        if: startsWith(inputs.source_ref, 'paired:')
+        run: |
+          python3 - <<'PY' > .scratch/proof-art-descriptors.txt
+          import re
+          import subprocess
+          import tempfile
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          rules = Path('app/src/main/baseline-prof.txt').read_text().splitlines()
+          methods = {'MessageRow', 'access$MessageRow', 'MessageReactions', 'FrameIconButton'}
+          expected = {}
+          for rule in rules:
+              match = re.fullmatch(r'[HSP]+L([^;]+);->([^(]+)(\(.*)', rule)
+              if match and (match[2] in methods or match[1].endswith('AppFrameKt$FrameIconButton$2')):
+                  expected.setdefault(match[1], set()).add((match[2], match[3]))
+          assert sum(map(len, expected.values())) == 8
+          build = Path('app/build')
+          with tempfile.TemporaryDirectory() as temporary:
+              for name, entries in expected.items():
+                  relative = name + '.class'
+                  filename = relative.rsplit('/', 1)[-1]
+                  compiled = next((p for p in build.rglob(filename) if p.as_posix().endswith(relative)), None)
+                  if compiled is None:
+                      for jar in build.rglob('*.jar'):
+                          with ZipFile(jar) as archive:
+                              if relative in archive.namelist():
+                                  compiled = Path(temporary) / filename
+                                  compiled.write_bytes(archive.read(relative))
+                                  break
+                  assert compiled is not None, relative
+                  listing = subprocess.check_output(['javap', '-s', '-p', str(compiled)], text=True)
+                  constructor = filename.removesuffix('.class')
+                  observed = set()
+                  for method, descriptor in re.findall(r' ([\w.\-$]+)\([^\n]*\);\n +descriptor: (\S+)', listing):
+                      method = method.rsplit('.', 1)[-1]
+                      observed.add(('<init>' if method == constructor else method, descriptor))
+                  missing = entries - observed
+                  if missing:
+                      print('Observed methods for', name, sorted(pair for pair in observed
+                                                                 if pair[0] in methods or '$FrameIconButton$' in name))
+                      raise SystemExit(f'Unmatched ART descriptors: {sorted(missing)}')
+                  print(name, sorted(entries))
+          PY
       - name: Lint debug sources without running a device
         if: inputs.scope == 'source-debug'
         run: ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" :app:lintDebug
@@ -476,6 +521,7 @@ jobs:
             .scratch/proof-private-management-case.txt
             .scratch/proof-runner.txt
             .scratch/proof-maven-central.txt
+            .scratch/proof-art-descriptors.txt
             .scratch/device-evidence/
             core/build/reports/tests/
             core/build/test-results/test/
