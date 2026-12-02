@@ -1318,7 +1318,7 @@ SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->getOwnerKey()Ljava/lang/Stri
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->getState()Lkotlinx/coroutines/flow/StateFlow;
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->installClient(Ljava/lang/String;)V
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->localAction$lambda$128$lambda$127(Lnl/davidengelen/redsquare/spaces/SpacesAccount;Lkotlinx/coroutines/Job;Ljava/lang/Throwable;)Lkotlin/Unit;
-SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->localAction(Lnl/davidengelen/redsquare/spaces/SpacesAccount$Problem;Lkotlin/jvm/functions/Function0;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Z
+SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->localAction(Lnl/davidengelen/redsquare/spaces/SpacesAccount$Problem;Lkotlin/jvm/functions/Function0;Ljava/lang/String;ZLnl/davidengelen/redsquare/spaces/SpacesAccount$Target;Lkotlin/jvm/functions/Function1;)Z
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->managementProjection(Lnl/davidengelen/redsquare/spaces/SpaceClient;Lnl/davidengelen/redsquare/spaces/SpacesAccount$Target;)Lnl/davidengelen/redsquare/spaces/SpaceClient$Management;
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->markRead(Ljava/lang/String;Ljava/lang/String;JLjava/lang/String;)V
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->moderationReportsSupported()Z
