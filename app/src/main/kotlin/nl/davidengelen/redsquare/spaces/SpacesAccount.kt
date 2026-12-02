@@ -1144,7 +1144,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         val text = requestedDraft ?: before.draft
         if (text.isBlank()) return
         trace("send protected=${space != null} draftChanged=${before.draft != text} working=${before.working}")
-        localAction {
+        localAction(refreshAfter = true) {
             localAccess.withLock {
                 val current = requireNotNull(client)
                 if (mutable.value.target() == target && mutable.value.draft == text)
@@ -1165,7 +1165,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                     it.copy(draft = "", anchor = null, followingLatest = true, scrollToMessage = MessageScroll(queued))
                 } else if (it.target() == target) it.copy(anchor = null, followingLatest = true, scrollToMessage = MessageScroll(queued)) else it }
             }
-            publish(); wake.trySend(Unit)
+            publish()
         }
     }
     fun toggleReaction(target: Target, message: SpaceClient.Message, emoji: String, onFinished: (Boolean) -> Unit) {
@@ -1284,7 +1284,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         changeMessage(target, onQueued) { deleteMessage(target.space, message, target.channel) }
     private fun changeMessage(target: Target, onQueued: () -> Unit, change: SpaceClient.() -> String) {
         if (mutable.value.target() != target) return
-        localAction(isCurrent = { mutable.value.target() == target }) {
+        localAction(isCurrent = { mutable.value.target() == target }, refreshAfter = true) {
             localAccess.withLock {
                 requireNotNull(client).change()
                 urgentOutbox.add(target.space)
@@ -1959,6 +1959,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
     } }
     fun clearProblem() { mutable.update { it.copy(problem = null) } }
     private fun localAction(problem: Problem = Problem.SAVE, isCurrent: () -> Boolean = { true }, reference: String? = null,
+        refreshAfter: Boolean = false,
         action: suspend () -> Unit): Boolean {
         fun report(update: (State) -> State) = synchronized(navigationChanges) {
             if (isCurrent()) mutable.update(update)
@@ -1987,11 +1988,14 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                 catch (_: Exception) { report { it.copy(problem = problem) } }
             }
             if (reference != null) referenceRequest = job
-            job.invokeOnCompletion {
+            job.invokeOnCompletion { failure ->
                 synchronized(navigationChanges) {
                     if (referenceRequest === job) referenceRequest = null
                     mutable.update { it.copy(working = false, openingPublicReference = null) }
                 }
+                // An urgent send can finish while the local operation is still
+                // working, when the refresh loop skips the selected channel.
+                if (refreshAfter && failure == null && !closed.get()) wake.trySend(Unit)
             }
             job
         }
