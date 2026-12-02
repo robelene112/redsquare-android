@@ -52,8 +52,13 @@ internal fun registeredIdentity(publicKey: String, observe: Boolean = true): Reg
 }
 
 @Composable
-internal fun ObserveRegisteredIdentity(publicKey: String) {
-    ObserveRegisteredIdentity(requireNotNull(LocalIdentities.current), publicKey)
+internal fun rememberRegisteredIdentityVisibility(): (publicKey: String, visible: Boolean) -> Unit {
+    val identities = requireNotNull(LocalIdentities.current)
+    return remember(identities) {
+        { publicKey, visible ->
+            if (visible) identities.retain(publicKey) else identities.release(publicKey)
+        }
+    }
 }
 
 @Composable

@@ -102,11 +102,6 @@ internal fun ProfileAvatar(author: String, modifier: Modifier, verified: SaitoPr
 }
 
 @Composable
-internal fun ObserveProfileAvatar(author: String) {
-    ObserveProfileAvatar(LocalProfileAvatars.current, author, cachedOnly = false)
-}
-
-@Composable
 private fun ObserveProfileAvatar(avatars: ProfileAvatars?, author: String, cachedOnly: Boolean) {
     DisposableEffect(avatars, author, cachedOnly) {
         val retained = avatars?.show(author, !cachedOnly) == true

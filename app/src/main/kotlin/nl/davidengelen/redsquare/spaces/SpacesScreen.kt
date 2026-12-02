@@ -87,10 +87,10 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onCompletion
 import nl.davidengelen.redsquare.R
-import nl.davidengelen.redsquare.feed.ObserveProfileAvatar
+import nl.davidengelen.redsquare.feed.LocalProfileAvatars
 import nl.davidengelen.redsquare.feed.ProfileAvatar
-import nl.davidengelen.redsquare.registry.ObserveRegisteredIdentity
 import nl.davidengelen.redsquare.registry.registeredIdentity
+import nl.davidengelen.redsquare.registry.rememberRegisteredIdentityVisibility
 import nl.davidengelen.redsquare.ui.AppSpacing
 import nl.davidengelen.redsquare.ui.CompactWritingField
 import nl.davidengelen.redsquare.ui.DesignSheet
@@ -700,8 +700,8 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 firstVisibleItemScrollOffset = if (anchorIndex >= 0) state.anchor?.offset?.coerceAtLeast(0) ?: 0 else 0,
                             )
                         }
-                        val visibleAuthors = remember(list) { mutableStateOf<Map<String, String>>(emptyMap()) }
-                        ObserveVisibleConversationAuthors(visibleAuthors)
+                        val avatars = LocalProfileAvatars.current
+                        val changeAuthorVisibility = rememberRegisteredIdentityVisibility()
                         var initialPage by remember { mutableStateOf(true) }
                         var latestBodyView by remember { mutableStateOf<LatestBodyView?>(null) }
                         val compactLatest = state.messages.lastOrNull()?.id?.takeIf {
@@ -729,9 +729,26 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         val keyboardBottom = WindowInsets.ime.getBottom(LocalDensity.current)
                         val viewportSize by remember(list) { derivedStateOf { list.layoutInfo.viewportSize } }
                         val messageBody = remember { BringIntoViewRequester() }
-                        LaunchedEffect(list, account, target) {
+                        LaunchedEffect(list, account, target, avatars, changeAuthorVisibility) {
                             var userScrolling = false
                             var foregroundScroll = false
+                            var visibleAuthors = emptyMap<String, String>()
+                            val avatarRows = mutableSetOf<String>()
+                            fun updateVisibleAuthors(next: Map<String, String>) {
+                                if (visibleAuthors == next) return
+                                for ((message, author) in visibleAuthors) {
+                                    if (next[message] == author) continue
+                                    changeAuthorVisibility(author, false)
+                                    if (avatarRows.remove(message)) avatars?.hide(author)
+                                }
+                                // Each newly visible row can retry an earlier failed Registry proof save.
+                                for ((message, author) in next) {
+                                    if (visibleAuthors[message] == author) continue
+                                    changeAuthorVisibility(author, true)
+                                    if (avatars?.show(author, discover = true) == true) avatarRows.add(message)
+                                }
+                                visibleAuthors = next
+                            }
                             snapshotFlow {
                                 val firstIndex = list.firstVisibleItemIndex
                                 // visibleItemsInfo may also include a prior item inside content padding.
@@ -757,8 +774,11 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 }
                                 ChannelViewport(anchor, !(list.canScrollForward || list.isScrollInProgress),
                                     autoScrolling || initialPage || overlayMode != null || pinsModal, list.isScrollInProgress, read, authors)
-                            }.onCompletion { account.conversationScrolling(target, false) }.collect { viewport ->
-                                visibleAuthors.value = viewport.authors
+                            }.onCompletion {
+                                updateVisibleAuthors(emptyMap())
+                                account.conversationScrolling(target, false)
+                            }.collect { viewport ->
+                                updateVisibleAuthors(viewport.authors)
                                 val moving = viewport.scrolling && !viewport.automatic
                                 if (moving != foregroundScroll) {
                                     foregroundScroll = moving
@@ -1375,14 +1395,6 @@ private enum class MessageOverlay { ACTIONS, REACTION_PICKER, EDIT, DELETE, CANC
 private fun EarlierSpaceMessages(onClick: () -> Unit, enabled: Boolean, modifier: Modifier) {
     OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp)) {
         Text(stringResource(R.string.spaces_earlier_messages))
-    }
-}
-
-@Composable private fun ObserveVisibleConversationAuthors(authors: State<Map<String, String>>) {
-    // Keep an observation for each visible message so a newly visible row can retry a failed proof save.
-    for ((message, author) in authors.value) key(message) {
-        ObserveRegisteredIdentity(author)
-        ObserveProfileAvatar(author)
     }
 }
 
