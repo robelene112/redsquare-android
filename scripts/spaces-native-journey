@@ -134,7 +134,10 @@ def prepare_viewport(width=320, height=640, font=2.0, density=320):
     adb('shell', 'wm', 'density', str(density))
     adb('shell', 'settings', 'put', 'system', 'font_scale', str(font))
     viewport_observation('prepared', {'spacesExpectedFont': font, 'spacesExpectedWidth': width, 'spacesExpectedDensity': density})
-    if viewport_override('size')['override'] != size or viewport_override('density')['override'] != str(density):
+    observed_size = viewport_override('size')
+    observed_density = viewport_override('density')
+    if ((observed_size['override'] or observed_size['physical']) != size or
+            (observed_density['override'] or observed_density['physical']) != str(density)):
         raise RuntimeError('Owned viewport did not apply')
     deadline = time.monotonic() + 10
     while True:
