@@ -27,6 +27,9 @@ class FeedRefreshRedesignTest {
         val pending = AtomicBoolean(false)
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
+        val firstQuote = AtomicBoolean(true)
+        val quoteEntered = CountDownLatch(1)
+        val releaseQuote = CountDownLatch(1)
         lateinit var peer: ControlledFeedPeer
         withAppFrameFixture("read-during-refresh", "feed-refresh-evidence", initial, configurePeer = { peer = it }, archiveResponse = { criteria ->
             if (criteria.get("field1").asString == "RedSquare") {
@@ -34,11 +37,21 @@ class FeedRefreshRedesignTest {
                     entered.countDown(); check(release.await(15, TimeUnit.SECONDS))
                 }
                 rows.get()
-            } else "[]"
+            } else {
+                if (criteria.get("field1").asString == "RedSquareRetweet" && firstQuote.getAndSet(false)) {
+                    quoteEntered.countDown()
+                    check(releaseQuote.await(15, TimeUnit.SECONDS))
+                }
+                "[]"
+            }
         }) {
             try {
                 ui.waitUntil(15_000) { ui.onNodeWithText("Later").isDisplayed() }
                 ui.onNodeWithText("Later").performClick()
+                ui.waitUntil(10_000) { quoteEntered.count == 0L && ui.onNodeWithText("Reference post 1").isDisplayed() }
+                assertTrue("Refresh stays accessible while the displayed feed's background quote read is pending",
+                    ui.refreshableContentReady())
+                releaseQuote.countDown()
                 ui.waitUntil(15_000) { ui.refreshableContentReady() }
                 ui.onNodeWithTag("feed-post-list").performScrollToIndex(0)
                 val fresh = postingArchiveRow(SaitoTransaction.create(SaitoWallet.fromPrivateKey("0".repeat(63) + "1"),
@@ -91,7 +104,7 @@ class FeedRefreshRedesignTest {
                     collapsedTarget.fetchSemanticsNode().boundsInRoot.top, 1f)
                 assertRefreshFeedbackAtTop("collapsed-reading")
                 captureNativeScreen(File(instrumentation.targetContext.cacheDir, "feed-refresh-evidence/collapsed-reading.png"))
-            } finally { release.countDown() }
+            } finally { releaseQuote.countDown(); release.countDown() }
         }
     }
 
