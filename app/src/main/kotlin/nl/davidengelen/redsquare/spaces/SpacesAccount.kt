@@ -252,7 +252,11 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                                 trace("refresh selected=${target.space.take(10)} channel=${target.channel.take(10)} start")
                                 current.refresh(target.space, channel = target.channel,
                                     from = if (target.thread == null) windowFrom(target) else null,
-                                    onLatestPage = { publishMovedLatestWindow(current, target) },
+                                    onLatestPage = {
+                                        try { publishMovedLatestWindow(current, target) }
+                                        catch (cancelled: CancellationException) { throw cancelled }
+                                        catch (failure: Exception) { trace("latest window projection=${failure.javaClass.simpleName}") }
+                                    },
                                     beforeHistory = ::deliverQueued, beforeFollowingRead = ::deliverQueued)
                                 deliverQueued()
                                 current.parent(target)?.let { current.refreshThread(target.space, it, target.channel, windowFrom(target),
@@ -502,7 +506,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         val window = current.historyWindow(target.space, channel = target.channel)
         if (window.loaded && window.from > view.windowFrom) {
             trace("publish moved latest window")
-            publish(includeCommunities = false, expectedTarget = target, onlyIfFollowingLatest = true)
+            publish(includeCommunities = false, expectedTarget = target, movedLatestWindow = window.from)
         }
     }
 
@@ -514,7 +518,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
     }
 
     private suspend fun publish(includeCommunities: Boolean = true, expectedTarget: Target? = null,
-        onlyIfFollowingLatest: Boolean = false) =
+        movedLatestWindow: Long? = null) =
         localAccess.withLock { traceLocalWork("publish") {
         val current = client ?: return@withLock
         val before = mutable.value
@@ -522,8 +526,8 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         fun applies(state: State): Boolean {
             if (expectedTarget != null && (state.target() != expectedTarget || state.loadingChannel || state.projectingDestination))
                 return false
-            return !onlyIfFollowingLatest || target != null && !state.openingDestination() && !state.exactDestination &&
-                !state.destinationReadDenied && state.followingLatest && windowFrom(target) == null
+            return movedLatestWindow == null || target != null && !state.openingDestination() && !state.exactDestination &&
+                !state.destinationReadDenied && state.followingLatest && windowFrom(target) == null && state.windowFrom < movedLatestWindow
         }
         if (!applies(before)) return@withLock
         val presentedAccessRevision = target?.let { current.readScopeRevision(it.space) }

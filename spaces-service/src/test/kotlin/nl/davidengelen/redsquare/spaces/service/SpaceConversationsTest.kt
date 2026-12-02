@@ -91,11 +91,18 @@ class SpaceConversationsTest {
                 contentCursors.clear()
                 holdControl = true
                 holdFirstPage = true
+                var deliveredBeforeLatestProjection = emptyList<String>()
+                var requestsBeforeLatestProjection = emptyList<String>()
                 val refresh = async {
-                    author.refresh(space, beforeFollowingRead = { author.flush(space) }, beforeHistory = {
-                        assertEquals(listOf("control"), requests)
-                        author.flush(space)
-                    })
+                    author.refresh(space, beforeFollowingRead = { author.flush(space) },
+                        onLatestPage = {
+                            deliveredBeforeLatestProjection = confirmations.map { it.message }
+                            requestsBeforeLatestProjection = requests.toList()
+                        },
+                        beforeHistory = {
+                            assertEquals(listOf("control"), requests)
+                            author.flush(space)
+                        })
                 }
                 withTimeout(5_000) { controlStarted.await() }
                 val original = author.send(space, "Queued while checking the conversation")
@@ -109,6 +116,8 @@ class SpaceConversationsTest {
                 val channel = author.community(space).channel
                 assertEquals(listOf(original, later).map { SpaceClient.MessageDeliveryAttempt(space, channel, null, it) }, attempts)
                 assertEquals(attempts, confirmations)
+                assertEquals(listOf(original, later), deliveredBeforeLatestProjection)
+                assertEquals(listOf("control", original, "messages", later), requestsBeforeLatestProjection)
                 val timeline = author.timeline(space)
                 assertEquals(listOf(original, later), timeline.map { it.id })
                 assertTrue(timeline.all { it.position != null && !it.pending && !it.rejected })

@@ -3744,6 +3744,7 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
             // Give it a turn before starting another authenticated page.
             beforeFollowingRead()
             val page = messagePage(space, targetChannel, beforeFollowingRead = beforeFollowingRead)
+            beforeFollowingRead()
             onLatestPage()
             val readingFrom = from ?: readingAnchor(space, targetChannel)?.windowFrom
             if (readingFrom != null && readingFrom < page.start) {
