@@ -843,7 +843,7 @@ SPLnl/davidengelen/redsquare/spaces/SpaceClient$PinProjection;->getPinned()Z
 SPLnl/davidengelen/redsquare/spaces/SpaceClient$PinStatus;-><init>(ZLjava/lang/Boolean;Z)V
 SPLnl/davidengelen/redsquare/spaces/SpaceClient$PinStatus;->equals(Ljava/lang/Object;)Z
 SPLnl/davidengelen/redsquare/spaces/SpaceClient$PinStatus;->getSupported()Z
-SPLnl/davidengelen/redsquare/spaces/SpaceClient$Presentation;-><init>(Ljava/util/List;Ljava/util/Map;Lnl/davidengelen/redsquare/spaces/SpaceClient$Community;Ljava/util/List;Ljava/util/List;Ljava/util/Set;Lnl/davidengelen/redsquare/spaces/SpaceClient$HistoryWindow;Ljava/util/List;Ljava/lang/String;Lnl/davidengelen/redsquare/spaces/SpaceClient$ReadingAnchor;Lnl/davidengelen/redsquare/spaces/SpaceClient$Invitation;Ljava/lang/String;Ljava/lang/Boolean;Lnl/davidengelen/redsquare/spaces/SpaceClient$Management;Ljava/util/List;Lnl/davidengelen/redsquare/spaces/SpaceClient$Message;)V
+SPLnl/davidengelen/redsquare/spaces/SpaceClient$Presentation;-><init>(Ljava/util/List;Ljava/util/Map;Lnl/davidengelen/redsquare/spaces/SpaceClient$Community;Ljava/util/List;Ljava/util/List;Ljava/util/Set;Lnl/davidengelen/redsquare/spaces/SpaceClient$HistoryWindow;Ljava/util/List;Ljava/lang/String;Lnl/davidengelen/redsquare/spaces/SpaceClient$ReadingAnchor;Lnl/davidengelen/redsquare/spaces/SpaceClient$Invitation;Ljava/lang/String;Ljava/lang/Boolean;Lnl/davidengelen/redsquare/spaces/SpaceClient$Management;Ljava/util/List;Lnl/davidengelen/redsquare/spaces/SpaceClient$Message;Lnl/davidengelen/redsquare/spaces/SpaceClient$ConversationDetails;)V
 SPLnl/davidengelen/redsquare/spaces/SpaceClient$Presentation;->getBannedMembers()Ljava/util/Set;
 SPLnl/davidengelen/redsquare/spaces/SpaceClient$Presentation;->getCategories()Ljava/util/List;
 SPLnl/davidengelen/redsquare/spaces/SpaceClient$Presentation;->getChannels()Ljava/util/List;
@@ -932,7 +932,6 @@ SPLnl/davidengelen/redsquare/spaces/SpaceClient;->$r8$lambda$hmY24wqg7CKAnPGJKTB
 SPLnl/davidengelen/redsquare/spaces/SpaceClient;->$r8$lambda$hqFEu9ttBywH9NUVpYCx15Jn7LE(Lnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/lang/String;Lnl/davidengelen/redsquare/spaces/SpaceClientStore$Transaction;)Z
 SPLnl/davidengelen/redsquare/spaces/SpaceClient;->$r8$lambda$hskLnEYD6K_uuaV7xwmIzVHPiyU(Lnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/lang/String;Lnl/davidengelen/redsquare/spaces/SpaceClientStore$Transaction;)Lnl/davidengelen/redsquare/spaces/SpaceProfile;
 SPLnl/davidengelen/redsquare/spaces/SpaceClient;->$r8$lambda$idaxqN47Lhj1_OVZ64ll-F87gcg(Lnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/lang/String;Lnl/davidengelen/redsquare/spaces/SpaceClientStore$Transaction;)Lnl/davidengelen/redsquare/spaces/SpaceClient$CategoryChange;
-SPLnl/davidengelen/redsquare/spaces/SpaceClient;->$r8$lambda$jTd9lIlBVmlOyhU12ObmaUZOKLY(ZLnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/lang/String;Lnl/davidengelen/redsquare/spaces/SpaceClient$Message;Ljava/lang/String;Ljava/lang/Long;)Lnl/davidengelen/redsquare/spaces/SpaceClient$Presentation;
 SPLnl/davidengelen/redsquare/spaces/SpaceClient;->$r8$lambda$megzyHL-wsI4tzknYNP_s6StZ2Y(Lnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/lang/String;Lnl/davidengelen/redsquare/spaces/SpaceClientStore$Transaction;)J
 SPLnl/davidengelen/redsquare/spaces/SpaceClient;->$r8$lambda$nAq3DEoJNn3bzZxT9RkQyvvqZQM(Lnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/lang/String;Ljava/lang/String;Lnl/davidengelen/redsquare/spaces/SpaceClientStore$Transaction;)Lnl/davidengelen/redsquare/spaces/SpaceClient$ArchiveChange;
 SPLnl/davidengelen/redsquare/spaces/SpaceClient;->$r8$lambda$nrM8g4MFC7gVKVoJZ4moNY1KQbo(Lnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/lang/String;Lnl/davidengelen/redsquare/spaces/SpaceClientStore$Transaction;)Ljava/util/List;
@@ -1069,8 +1068,8 @@ SPLnl/davidengelen/redsquare/spaces/SpaceClient;->pinStatus$lambda$507$lambda$50
 SPLnl/davidengelen/redsquare/spaces/SpaceClient;->pinStatus$lambda$507(Lnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/lang/String;Ljava/lang/String;)Lnl/davidengelen/redsquare/spaces/SpaceClient$PinStatus;
 SPLnl/davidengelen/redsquare/spaces/SpaceClient;->pinStatus(Ljava/lang/String;Ljava/lang/String;)Lnl/davidengelen/redsquare/spaces/SpaceClient$PinStatus;
 SPLnl/davidengelen/redsquare/spaces/SpaceClient;->positionKey(J)Ljava/lang/String;
-SPLnl/davidengelen/redsquare/spaces/SpaceClient;->presentation$lambda$62(ZLnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/lang/String;Lnl/davidengelen/redsquare/spaces/SpaceClient$Message;Ljava/lang/String;Ljava/lang/Long;)Lnl/davidengelen/redsquare/spaces/SpaceClient$Presentation;
-SPLnl/davidengelen/redsquare/spaces/SpaceClient;->presentation(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Lnl/davidengelen/redsquare/spaces/SpaceClient$Message;Z)Lnl/davidengelen/redsquare/spaces/SpaceClient$Presentation;
+SPLnl/davidengelen/redsquare/spaces/SpaceClient;->presentation$lambda$65(ZLnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/lang/String;Lnl/davidengelen/redsquare/spaces/SpaceClient$Message;ZLjava/lang/String;Ljava/lang/Long;)Lnl/davidengelen/redsquare/spaces/SpaceClient$Presentation;
+SPLnl/davidengelen/redsquare/spaces/SpaceClient;->presentation(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Lnl/davidengelen/redsquare/spaces/SpaceClient$Message;ZZ)Lnl/davidengelen/redsquare/spaces/SpaceClient$Presentation;
 SPLnl/davidengelen/redsquare/spaces/SpaceClient;->profile$lambda$285(Lnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/lang/String;Lnl/davidengelen/redsquare/spaces/SpaceClientStore$Transaction;)Lnl/davidengelen/redsquare/spaces/SpaceProfile;
 SPLnl/davidengelen/redsquare/spaces/SpaceClient;->profile(Ljava/lang/String;)Lnl/davidengelen/redsquare/spaces/SpaceProfile;
 SPLnl/davidengelen/redsquare/spaces/SpaceClient;->publicLink$lambda$300(Lnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/lang/String;Lnl/davidengelen/redsquare/spaces/SpaceClientStore$Transaction;)Ljava/lang/String;
@@ -1329,7 +1328,7 @@ SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->openingDestination(Lnl/david
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->parent(Lnl/davidengelen/redsquare/spaces/SpaceClient;Lnl/davidengelen/redsquare/spaces/SpacesAccount$Target;)Lnl/davidengelen/redsquare/spaces/SpaceClient$Message;
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->peerCall(Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->persistLocal(Lnl/davidengelen/redsquare/spaces/SpaceClient;)V
-SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->publish(ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->publish(ZLnl/davidengelen/redsquare/spaces/SpacesAccount$Target;Ljava/lang/Long;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->refreshBackground(Lnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->refreshOtherSpaces$canContinue(Lnl/davidengelen/redsquare/spaces/SpacesAccount;)Z
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->refreshOtherSpaces(Lnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/util/List;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
