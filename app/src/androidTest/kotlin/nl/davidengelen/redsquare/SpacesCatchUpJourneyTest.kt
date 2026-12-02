@@ -123,7 +123,7 @@ class SpacesCatchUpJourneyTest {
                 assertNotNull("Actually posted Android notification must appear in the shade", notification)
                 capture("notification-shade")
                 notification.click()
-                waitForWholeMessage("Latest exact proof reply")
+                waitForWholeMessage("Latest exact proof reply", fromSystemWindow = true)
                 waitText("First proof Needle")
                 ui.onNodeWithText("Unrelated proof reply").assertDoesNotExist()
                 capture("notification-exact-reply")
@@ -940,9 +940,18 @@ class SpacesCatchUpJourneyTest {
         target.performClick()
     }
 
-    private fun waitForWholeMessage(label: String) {
+    private fun waitForWholeMessage(label: String, fromSystemWindow: Boolean = false) {
         val wholeMessage = wholeMessageInViewport(label)
-        ui.waitUntil(25_000) { wholeMessage() }
+        ui.waitUntil(25_000) {
+            try {
+                wholeMessage()
+            } catch (failure: IllegalStateException) {
+                // SystemUI can release focus before the activity registers its resumed Compose root.
+                if (!fromSystemWindow || failure.message?.startsWith("No compose hierarchies found in the app.") != true)
+                    throw failure
+                false
+            }
+        }
     }
 
     private fun wholeMessageInViewport(label: String): () -> Boolean {
