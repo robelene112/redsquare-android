@@ -34,7 +34,9 @@ class SpaceConversationsTest {
                 val controlStarted = CompletableDeferred<Unit>()
                 val finishControl = CompletableDeferred<Unit>()
                 var holdControl = false
-                val author = SpaceClient(owner, "fixture-node", service.publicKey, local, clock) { tx ->
+                val attempts = mutableListOf<SpaceClient.MessageDeliveryAttempt>()
+                val author = SpaceClient(owner, "fixture-node", service.publicKey, local, clock,
+                    onMessageDeliveryAttempt = { attempts.add(it) }) { tx ->
                     val envelope = tx.envelope()
                     val body = SaitoEnvelope.decode(envelope).body
                     if (body.get("request")?.asString == "read") {
@@ -45,6 +47,9 @@ class SpaceConversationsTest {
                             controlStarted.complete(Unit)
                             finishControl.await()
                         }
+                    }
+                    if (body.get("content_kind")?.asString == "message") {
+                        assertEquals(tx.id, attempts.single().message)
                     }
                     val response = remote.exchange(envelope)
                     if (body.get("content_kind")?.asString == "message") {
@@ -72,6 +77,7 @@ class SpaceConversationsTest {
                 finishControl.complete(Unit)
                 withTimeout(10_000) { refresh.await() }
                 assertEquals(listOf("control", original, "messages"), requests.take(3))
+                assertEquals(SpaceClient.MessageDeliveryAttempt(space, author.community(space).channel, null, original), attempts.single())
                 val message = author.timeline(space).single()
                 assertEquals(original, message.id)
                 assertNotNull(message.position)

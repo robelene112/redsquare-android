@@ -308,6 +308,10 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                 else it.copy(accessRevision = maxOf(it.accessRevision, revision), spaceAccessRevisions = it.spaceAccessRevisions + (space to revision))
             }
             if (fixtureTrace) trace("access changed ${space.take(10)} revision=$revision")
+        }, onMessageDeliveryAttempt = { attempt ->
+            val started = if (fixtureTrace) android.os.SystemClock.elapsedRealtime() else 0L
+            markMessageAttempted(attempt)
+            if (fixtureTrace) trace("message delivery statusMs=${android.os.SystemClock.elapsedRealtime() - started}")
         }) { original -> peerCall {
             val started = if (fixtureTrace) android.os.SystemClock.elapsedRealtime() else 0L
             val connection = authenticatedPeer()
@@ -1539,6 +1543,20 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
             if (selectRoute(space, expected = route) != null) mutable.update { it.copy(openedRecovery = archive) }
             publish()
         } }
+    }
+
+    private suspend fun markMessageAttempted(attempt: SpaceClient.MessageDeliveryAttempt) = localAccess.withLock {
+        val target = Target(attempt.space, attempt.channel, attempt.thread)
+        // A queued projection may already be reading the old pending row.
+        // Wait for that projection before changing the visible attempt state.
+        mutable.update { state ->
+            if (state.target() != target || state.loadingChannel || state.projectingDestination || state.destinationReadDenied)
+                return@update state
+            val index = state.messages.indexOfFirst { it.id == attempt.message && it.pending && !it.attempted }
+            if (index < 0) state else state.copy(messages = state.messages.toMutableList().apply {
+                set(index, get(index).copy(attempted = true))
+            })
+        }
     }
 
     fun consumeRecoveredHistory(archive: SpaceCrypto.Scope) {

@@ -23,6 +23,7 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
     store: SpaceClientStore, private val clock: Clock,
     private val onDeliveryAttempt: suspend (Delivery) -> Unit = {},
     private val onReadScopeChanged: (String, Long) -> Unit = { _, _ -> },
+    private val onMessageDeliveryAttempt: suspend (MessageDeliveryAttempt) -> Unit = { onDeliveryAttempt(Delivery.CONTENT) },
     private val exchange: suspend (SaitoTransaction) -> String) {
     init { require(node.isNotBlank() && node.length <= 2048 && SaitoWallet.isPublicKey(service)) }
 
@@ -50,6 +51,7 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
     @Volatile private var supportsModerationReports = false
 
     enum class Delivery { CONTROL, CONTENT }
+    data class MessageDeliveryAttempt(val space: String, val channel: String, val thread: String?, val message: String)
     enum class ReadProblem { EXPIRED, UNAVAILABLE }
     class ReadDenied(val spaceId: String, val problem: ReadProblem) : IllegalArgumentException("Community access is not available")
     class DifferentNode(val node: String) : IllegalArgumentException("This community belongs to a different node")
@@ -3279,7 +3281,15 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
             require(outbound.author == wallet.publicKey)
             // Presentation observes the durable attempt before transport can
             // suspend. Signed read RPCs have no outbox change to project.
-            onDeliveryAttempt(if (outbound.body.text("kind") in CONTROL_KINDS) Delivery.CONTROL else Delivery.CONTENT)
+            val contentKind = outbound.body.get("content_kind")?.asString
+            when {
+                outbound.body.text("kind") in CONTROL_KINDS -> onDeliveryAttempt(Delivery.CONTROL)
+                contentKind == "message" || contentKind == "thread-reply" -> {
+                    val channel = requireNotNull(messageChannel(outbound.body))
+                    onMessageDeliveryAttempt(MessageDeliveryAttempt(space, channel, messageThread(outbound.body), transaction.id))
+                }
+                else -> onDeliveryAttempt(Delivery.CONTENT)
+            }
             val result = exchange(transaction)
             val received = SaitoEnvelope.decode(result)
             require(received.author == service && received.body.text("module") == "Spaces" && received.body.number("version") == 1L &&
