@@ -275,32 +275,42 @@ class SpacesJourneyTest {
             val acceptedReactionMessage = requireNotNull(originalReactionMessage)
             assertEquals(0, acceptedReactionMessage.getAsJsonArray("reactions").size())
             val device = UiDevice.getInstance(instrumentation)
-            check(device.pressKeyCode(KeyEvent.KEYCODE_TAB))
             val messageActions = rowAction(reactionText, "Message actions")
-            messageActions.performSemanticsAction(SemanticsActions.RequestFocus) { check(it()) }
-            messageActions.assertIsFocused()
-            check(device.pressKeyCode(KeyEvent.KEYCODE_TAB))
-            val reactionActionId = addReaction.assertIsFocused().fetchSemanticsNode().id
             val firstChip = rowAction(reactionText, "👍")
             val allReactions = rowAction(reactionText, context.getString(R.string.spaces_all_reactions))
             firstChip.assertDoesNotExist()
             allReactions.assertDoesNotExist()
-            val firstReaction = command("react-to-message", acceptedReactionMessage.deepCopy().apply {
-                addProperty("space", space); addProperty("firstOnly", true)
-            })
-            assertEquals(1, firstReaction.getAsJsonArray("reactions").size())
-            ui.waitUntil(15_000) { firstChip.isDisplayed() }
-            assertEquals(reactionActionId, addReaction.assertIsFocused().fetchSemanticsNode().id)
-            firstChip.assertHeightIsAtLeast(48.dp)
-            capture("overlay-first-reaction-focus")
+            var wasInTouchMode = true
+            activity.onActivity { wasInTouchMode = it.window.decorView.isInTouchMode }
+            val reactionMessage = try {
+                instrumentation.setInTouchMode(false)
+                ui.waitUntil(5_000) {
+                    var keyboardMode = false
+                    activity.onActivity { keyboardMode = !it.window.decorView.isInTouchMode }
+                    keyboardMode && messageActions.isDisplayed()
+                }
+                messageActions.performSemanticsAction(SemanticsActions.RequestFocus) { check(it()) }
+                messageActions.assertIsFocused()
+                check(device.pressKeyCode(KeyEvent.KEYCODE_TAB))
+                val reactionActionId = addReaction.assertIsFocused().fetchSemanticsNode().id
+                val firstReaction = command("react-to-message", acceptedReactionMessage.deepCopy().apply {
+                    addProperty("space", space); addProperty("firstOnly", true)
+                })
+                assertEquals(1, firstReaction.getAsJsonArray("reactions").size())
+                ui.waitUntil(15_000) { firstChip.isDisplayed() }
+                assertEquals(reactionActionId, addReaction.assertIsFocused().fetchSemanticsNode().id)
+                firstChip.assertHeightIsAtLeast(48.dp)
+                capture("overlay-first-reaction-focus")
 
-            val reactionMessage = command("react-to-message", firstReaction.deepCopy().apply { addProperty("space", space) })
-            ui.waitUntil(15_000) { allReactions.isDisplayed() }
-            assertEquals(reactionActionId, addReaction.assertIsFocused().fetchSemanticsNode().id)
-            allReactions.assertHeightIsAtLeast(48.dp)
-            assertTrue("The expanded reaction controls wrap without overlapping",
-                allReactions.fetchSemanticsNode().boundsInRoot.top >= firstChip.fetchSemanticsNode().boundsInRoot.bottom)
-            capture("overlay-wrapped-reaction-focus")
+                val expanded = command("react-to-message", firstReaction.deepCopy().apply { addProperty("space", space) })
+                ui.waitUntil(15_000) { allReactions.isDisplayed() }
+                assertEquals(reactionActionId, addReaction.assertIsFocused().fetchSemanticsNode().id)
+                allReactions.assertHeightIsAtLeast(48.dp)
+                assertTrue("The expanded reaction controls wrap without overlapping",
+                    allReactions.fetchSemanticsNode().boundsInRoot.top >= firstChip.fetchSemanticsNode().boundsInRoot.bottom)
+                capture("overlay-wrapped-reaction-focus")
+                expanded
+            } finally { instrumentation.setInTouchMode(wasInTouchMode) }
             allReactions.performClick()
             ui.waitUntil(10_000) { ui.onNode(hasText("Reactions") and hasAnyAncestor(isDialog())).isDisplayed() }
             capture("overlay-04-reaction-details")
