@@ -99,6 +99,7 @@ import nl.davidengelen.redsquare.ui.FrameIconButton
 import nl.davidengelen.redsquare.ui.keyboardOccupiesWindow
 import java.text.DateFormat
 import java.util.Date
+import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicReference
 
 internal const val SHORT_SPACES_WINDOW_DP = 420
@@ -721,12 +722,17 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                             var userScrolling = false
                             var foregroundScroll = false
                             snapshotFlow {
-                                val visible = list.layoutInfo.visibleItemsInfo
+                                val firstIndex = list.firstVisibleItemIndex
                                 // visibleItemsInfo may also include a prior item inside content padding.
                                 // The saved offset belongs to firstVisibleItemIndex, so pair its actual key.
-                                val first = visible.firstOrNull { it.index == list.firstVisibleItemIndex }
-                                    ?.let { latestMessages[it.key as? String] }
-                                val read = visible.mapNotNull { item -> latestMessages[item.key as? String]?.position }.maxOrNull()
+                                var first: SpaceClient.Message? = null
+                                var read: Long? = null
+                                val messages = latestMessages
+                                for (item in list.layoutInfo.visibleItemsInfo) {
+                                    val message = messages[item.key as? String] ?: continue
+                                    if (item.index == firstIndex) first = message
+                                    message.position?.let { position -> read = maxOf(read ?: position, position) }
+                                }
                                 val anchor = first?.position?.let { position ->
                                     SpaceClient.ReadingAnchor(first.id, position, list.firstVisibleItemScrollOffset, latestWindow)
                                 }
@@ -833,6 +839,10 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                             }
                         }
                         val reportingAvailable = selected.joined && !selected.dissolved && account.moderationReportsSupported()
+                        val configuration = LocalConfiguration.current
+                        val timeFormat = remember(configuration, TimeZone.getDefault().id) {
+                            DateFormat.getTimeInstance(DateFormat.SHORT)
+                        }
                         if (state.messages.isEmpty() && !state.contentLoaded) Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().padding(AppSpacing.screen), contentAlignment = Alignment.Center) {
                             if (state.refreshing) CircularProgressIndicator(Modifier.size(28.dp))
                             else Text(stringResource(R.string.spaces_history_not_loaded), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -851,7 +861,8 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 val accepted = !message.pending && !message.rejected && !message.cancelled
                                 val own = message.author == account.ownerKey
                                 val showBody = message.id == (requestedBody ?: automaticBody)
-                                MessageRow(message, state.draft.isEmpty() && !state.working,
+                                val time = remember(message.createdAt, timeFormat) { timeFormat.format(Date(message.createdAt)) }
+                                MessageRow(message, time, state.draft.isEmpty() && !state.working,
                                     viewportBounds = conversationBounds, list = list,
                                     bodyModifier = if (showBody) Modifier.bringIntoViewRequester(messageBody) else Modifier,
                                     restore = { account.restoreUnsentDraft(message.id) },
@@ -1358,7 +1369,7 @@ private fun LazyListState.isMessageVisible(messageId: String): Boolean = Snapsho
     }
 }
 
-@Composable private fun MessageRow(message: SpaceClient.Message, canRestore: Boolean, viewportBounds: LayoutBoundsHolder,
+@Composable private fun MessageRow(message: SpaceClient.Message, time: String, canRestore: Boolean, viewportBounds: LayoutBoundsHolder,
     list: LazyListState, bodyModifier: Modifier, restore: () -> Unit,
     reply: (() -> Unit)?, canEdit: Boolean, canRemove: Boolean, canReport: Boolean, canCopyLink: Boolean, canCancel: Boolean, openOverlay: (MessageOverlay) -> Unit,
     cancelChange: ((String, (Boolean) -> Unit) -> Unit)?, react: ((String) -> Unit)?, savingReaction: String?, working: Boolean) {
@@ -1368,7 +1379,6 @@ private fun LazyListState.isMessageVisible(messageId: String): Boolean = Snapsho
     val placement = remember(message.id, list, viewportBounds) { MessageAuthorPlacement() }
     ObserveVisibleMessageAuthor(message.author, placement.visible)
     val name = registeredIdentity(message.author, observe = false).name
-    val time = remember(message.createdAt) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(message.createdAt)) }
     val measuredBody = if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE) {
         val anchor = remember(message.id, message.text) { SpacesScaleMeasurement.anchorRow(message.id, message.text) }
         if (anchor != null) {
