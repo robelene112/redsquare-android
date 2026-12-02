@@ -76,9 +76,7 @@ class ConversationHeaderMotionTest {
                                         SystemClock.sleep(200)
                                         retainText("loading", requireNotNull(device.findObject(By.text("Loading replies"))).visibleBounds)
                                         pending.countDown()
-                                        check(device.wait(Until.hasObject(By.text("Conversation updated.")), 5_000))
-                                        SystemClock.sleep(200)
-                                        retainText("success", requireNotNull(device.findObject(By.text("Conversation updated."))).visibleBounds)
+                                        retainText("success", settledStatusBounds("Conversation updated."))
                                     }
                                 }
                                 check(device.hasObject(By.text("Conversation")))
@@ -120,6 +118,24 @@ class ConversationHeaderMotionTest {
             finally { cleanupAfterTest(primary, {
                 check(appearance.edit().apply { if (original == null) remove("mode") else putString("mode", original) }.commit())
             }) }
+        }
+    }
+
+    private fun settledStatusBounds(label: String): Rect {
+        val arrivalDeadline = SystemClock.elapsedRealtime() + 5_000
+        val settleMillis = 200L
+        var firstVisibleAt: Long? = null
+        while (true) {
+            // Read a fresh native snapshot without retaining a UiObject2 across status animation.
+            val bounds = nativeWindowNodes().firstOrNull { it.isVisibleToUser && it.text?.toString() == label }
+                ?.let { node -> Rect().also(node::getBoundsInScreen) }?.takeUnless { it.isEmpty }
+            val observedAt = SystemClock.elapsedRealtime()
+            if (bounds != null && firstVisibleAt == null && observedAt < arrivalDeadline) firstVisibleAt = observedAt
+            val first = firstVisibleAt
+            val deadline = if (first == null) arrivalDeadline else arrivalDeadline + settleMillis
+            if (bounds != null && first != null && observedAt >= first + settleMillis && observedAt < deadline) return bounds
+            check(observedAt < deadline) { "Expected visible conversation status $label within its original timing window" }
+            SystemClock.sleep(minOf(30, deadline - observedAt))
         }
     }
 
