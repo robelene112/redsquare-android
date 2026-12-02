@@ -6,6 +6,9 @@ import android.content.Intent
 import android.os.Build
 import android.os.Process
 import android.os.SystemClock
+import android.view.KeyEvent
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -256,13 +259,46 @@ class SpacesJourneyTest {
             ui.waitUntil(10_000) { ui.onNode(hasContentDescription("Send message") and isEnabled()).isDisplayed() }
             ui.onNodeWithContentDescription("Send message").performClick(); closeKeyboard(activity)
             ui.waitUntil(15_000) { ui.onNodeWithText(reactionText).isDisplayed() }
+            val reactionViewport = context.resources.configuration
+            assertEquals(412, reactionViewport.screenWidthDp)
+            assertEquals(1f, reactionViewport.fontScale, 0.01f)
+            val addReaction = rowAction(reactionText, context.getString(R.string.spaces_add_reaction))
+            ui.waitUntil(5_000) { addReaction.isDisplayed() }
+            val device = UiDevice.getInstance(instrumentation)
+            check(device.pressKeyCode(KeyEvent.KEYCODE_TAB))
+            val messageActions = rowAction(reactionText, "Message actions")
+            messageActions.performSemanticsAction(SemanticsActions.RequestFocus) { check(it()) }
+            messageActions.assertIsFocused()
+            check(device.pressKeyCode(KeyEvent.KEYCODE_TAB))
+            val reactionActionId = addReaction.assertIsFocused().fetchSemanticsNode().id
+            val firstChip = rowAction(reactionText, "👍")
+            val allReactions = rowAction(reactionText, context.getString(R.string.spaces_all_reactions))
+            firstChip.assertDoesNotExist()
+            allReactions.assertDoesNotExist()
             var reactionMessage = JsonObject()
             ui.waitUntil(15_000) {
-                try { reactionMessage = command("react-to-message", JsonObject().apply { addProperty("space", space); addProperty("text", reactionText) }); true }
+                try {
+                    reactionMessage = command("react-to-message", JsonObject().apply {
+                        addProperty("space", space); addProperty("text", reactionText); addProperty("firstOnly", true)
+                    })
+                    true
+                }
                 catch (_: AssertionError) { false }
             }
-            ui.waitUntil(15_000) { ui.onNode(hasText(context.getString(R.string.spaces_all_reactions)) and hasClickAction()).isDisplayed() }
-            ui.onNode(hasText(context.getString(R.string.spaces_all_reactions)) and hasClickAction()).performClick()
+            assertEquals(1, reactionMessage.getAsJsonArray("reactions").size())
+            ui.waitUntil(15_000) { firstChip.isDisplayed() }
+            assertEquals(reactionActionId, addReaction.assertIsFocused().fetchSemanticsNode().id)
+            firstChip.assertHeightIsAtLeast(48.dp)
+            capture("overlay-first-reaction-focus")
+
+            reactionMessage = command("react-to-message", reactionMessage.deepCopy().apply { addProperty("space", space) })
+            ui.waitUntil(15_000) { allReactions.isDisplayed() }
+            assertEquals(reactionActionId, addReaction.assertIsFocused().fetchSemanticsNode().id)
+            allReactions.assertHeightIsAtLeast(48.dp)
+            assertTrue("The expanded reaction controls wrap without overlapping",
+                allReactions.fetchSemanticsNode().boundsInRoot.top >= firstChip.fetchSemanticsNode().boundsInRoot.bottom)
+            capture("overlay-wrapped-reaction-focus")
+            allReactions.performClick()
             ui.waitUntil(10_000) { ui.onNode(hasText("Reactions") and hasAnyAncestor(isDialog())).isDisplayed() }
             capture("overlay-04-reaction-details")
             command("populate", JsonObject().apply { addProperty("space", space); addProperty("from", 68); addProperty("count", 60) })
@@ -324,6 +360,8 @@ class SpacesJourneyTest {
             File(evidence, "overlay-results.json").writeText(JsonObject().apply {
                 addProperty("pid", Process.myPid()); addProperty("imeBottom", ime)
                 add("editedMessage", observed); add("reactedMessage", reactionObserved)
+                addProperty("reactionActionFocusRetained", true)
+                addProperty("reactionViewportDp", reactionViewport.screenWidthDp)
                 addProperty("readingBefore", readingBefore); addProperty("readingAfter", readingAfter)
                 add("readingIncoming", readingIncoming); add("readingConsumption", readingConsumption)
                 add("deletedMessage", deleted)
