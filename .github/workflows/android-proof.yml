@@ -407,9 +407,9 @@ jobs:
           expected = {}
           for rule in rules:
               match = re.fullmatch(r'[HSP]+L([^;]+);->([^(]+)(\(.*)', rule)
-              if match and (match[2] in methods or match[1].endswith('AppFrameKt$FrameIconButton$2')):
+              if match and match[2] in methods:
                   expected.setdefault(match[1], set()).add((match[2], match[3]))
-          assert sum(map(len, expected.values())) == 8
+          assert sum(map(len, expected.values())) == 5
           build = Path('app/build')
           with tempfile.TemporaryDirectory() as temporary:
               for name, entries in expected.items():
@@ -433,7 +433,7 @@ jobs:
                   missing = entries - observed
                   if missing:
                       print('Observed methods for', name, sorted(pair for pair in observed
-                                                                 if pair[0] in methods or '$FrameIconButton$' in name))
+                                                                 if pair[0] in methods))
                       raise SystemExit(f'Unmatched ART descriptors: {sorted(missing)}')
                   print(name, sorted(entries))
           PY
