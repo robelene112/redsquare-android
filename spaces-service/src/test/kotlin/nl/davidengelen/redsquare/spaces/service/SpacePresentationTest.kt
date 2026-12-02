@@ -45,6 +45,8 @@ class SpacePresentationTest {
                     val received = reader.timeline(space).single()
                     val anchor = SpaceClient.ReadingAnchor(received.id, requireNotNull(received.position), 19, 0)
                     reader.saveReadingAnchor(space, general, anchor)
+                    val notificationPolicy = SpaceNotificationPolicy(SpaceNotificationMode.SILENT, allowEveryone = false)
+                    reader.setNotificationPolicy(space, notificationPolicy, general)
                     val first = reader.presentation(space)
                     assertEquals(listOf(space), first.communities.map { it.id })
                     assertEquals("A coherent community", first.profiles.getValue(space).name)
@@ -57,6 +59,14 @@ class SpacePresentationTest {
                     assertTrue(requireNotNull(first.window).loaded)
                     assertEquals("Keep writing through management changes", first.draft)
                     assertEquals(anchor, first.anchor)
+                    val beforeDetails = observed.transactions
+                    val withDetails = reader.presentation(space, includeConversationDetails = true)
+                    assertEquals(1, observed.transactions - beforeDetails)
+                    assertEquals(first, withDetails.copy(conversationDetails = null))
+                    val details = requireNotNull(withDetails.conversationDetails)
+                    assertEquals(notificationPolicy, details.notificationPolicy)
+                    assertEquals(reader.savedContentCheckedAt(space, general), details.savedContentCheckedAt)
+                    assertEquals(reader.pinStatus(space, general), details.pins)
                     val unrelated = reader.create(SpaceProfile("Another community", visibility = SpaceVisibility.PUBLIC))
                     assertEquals(setOf(space, unrelated), reader.communityIds().toSet())
                     observed.keys.clear()
@@ -117,20 +127,25 @@ class SpacePresentationTest {
     private class InventoryReads(private val store: SpaceClientStore) : SpaceClientStore {
         val keys = mutableListOf<String>()
         val limits = mutableListOf<Int>()
+        var transactions = 0
+            private set
 
-        override fun <T> transaction(action: SpaceClientStore.Transaction.() -> T): T = store.transaction {
-            val backing = this
-            action(object : SpaceClientStore.Transaction by backing {
-                override fun get(key: String): ByteArray? {
-                    if (key.startsWith("communities/")) keys.add(key)
-                    return backing.get(key)
-                }
+        override fun <T> transaction(action: SpaceClientStore.Transaction.() -> T): T {
+            transactions++
+            return store.transaction {
+                val backing = this
+                action(object : SpaceClientStore.Transaction by backing {
+                    override fun get(key: String): ByteArray? {
+                        if (key.startsWith("communities/")) keys.add(key)
+                        return backing.get(key)
+                    }
 
-                override fun page(prefix: String, cursor: String, limit: Int): List<SpaceClientStore.Entry> {
-                    if (prefix == "communities/") limits.add(limit)
-                    return backing.page(prefix, cursor, limit)
-                }
-            })
+                    override fun page(prefix: String, cursor: String, limit: Int): List<SpaceClientStore.Entry> {
+                        if (prefix == "communities/") limits.add(limit)
+                        return backing.page(prefix, cursor, limit)
+                    }
+                })
+            }
         }
     }
 }

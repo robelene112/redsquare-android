@@ -537,18 +537,16 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         val visit = destinationVisit?.takeIf { it.target == target }
         val deniedDestination = visit != null && !current.destinationAccessAllowed(visit.address)
         val projection = current.presentation(target?.space, target?.channel, target?.let(::windowFrom), target?.let { current.parent(it) },
-            includeCommunities = includeCommunities)
+            includeCommunities = includeCommunities, includeConversationDetails = true)
         val communities = projection.communities
         val profiles = projection.profiles
         val community = projection.current
         val channels = projection.channels.filterNot { deniedDestination && it.id == target?.channel }
         val members = if (deniedDestination) emptyList() else projection.members
-        val checkedAt = target?.let { current.savedContentCheckedAt(it.space, it.channel) }
+        val details = projection.conversationDetails
         val bannedMembers = projection.bannedMembers
         val window = projection.window
         val messages = if (deniedDestination) emptyList() else projection.messages
-        val pins = target?.let { current.pinStatus(it.space, it.channel) }
-        val notifications = target?.let { current.notificationPolicy(it.space, it.channel) }
         val invitation = projection.invitation
         val publicRulesToken = target?.let { profiles[it.space] }?.takeIf { it.visibility == SpaceVisibility.PUBLIC }?.publicRulesToken
         val listingIntent = projection.listingIntent
@@ -565,10 +563,10 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                     profiles = if (includeCommunities) profiles else previous.profiles + profiles)
                 if (updated.target() != target || updated.loadingChannel) updated
                 else updated.copy(
-                    savedHistoryCheckedAt = checkedAt, destinationReadDenied = deniedDestination,
+                    savedHistoryCheckedAt = details?.savedContentCheckedAt, destinationReadDenied = deniedDestination,
                     presentedAccessRevision = presentedAccessRevision,
                     current = community, channels = channels, categories = projection.categories, members = members,
-                    bannedMembers = bannedMembers, notificationPolicy = notifications, pinStatus = pins,
+                    bannedMembers = bannedMembers, notificationPolicy = details?.notificationPolicy, pinStatus = details?.pins,
                     messages = messages, threadParent = projection.threadParent, invitation = invitation,
                     publicRulesToken = publicRulesToken, fileLeaseId = fileLease,
                     listingIntent = target?.let { dirtyListings[it.space] } ?: listingIntent, publicLink = publicLink,
@@ -695,7 +693,8 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                         }
                         val start = if (exactAddress != null) jump?.position else windowFrom(target)
                         val presentedAccessRevision = current.readScopeRevision(space)
-                        val projection = current.presentation(space, target.channel, start, parent, includeCommunities = false)
+                        val projection = current.presentation(space, target.channel, start, parent, includeCommunities = false,
+                            includeConversationDetails = true)
                         val community = requireNotNull(projection.current)
                         val window = requireNotNull(projection.window)
                         val draft = dirtyDrafts[target] ?: projection.draft
@@ -716,9 +715,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                         val channelEdit = projection.management.edit
                         val channelCreation = projection.management.creation
                         val channelAccessChange = projection.management.access
-                        val checkedAt = current.savedContentCheckedAt(space, target.channel)
-                        val notificationPolicy = current.notificationPolicy(space, target.channel)
-                        val pinStatus = current.pinStatus(space, target.channel)
+                        val details = requireNotNull(projection.conversationDetails)
                         synchronized(navigationChanges) {
                             if (!currentRoute()) return@withLock
                             if (exactAddress != null && !current.destinationAccessAllowed(exactAddress)) {
@@ -735,7 +732,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                                 if (next.selected != space) view else next.copy(
                                     selectedChannel = target.channel, threadParent = projection.threadParent, current = community,
                                     channels = channels,
-                                    savedHistoryCheckedAt = checkedAt, categories = projection.categories, categoryChange = projection.management.category,
+                                    savedHistoryCheckedAt = details.savedContentCheckedAt, categories = projection.categories, categoryChange = projection.management.category,
                                     visibilityChange = projection.management.visibility, dissolutionChange = projection.management.dissolution,
                                     members = members, anchor = anchor, archiveChange = archiveChange, roleChange = roleChange,
                                     membershipChange = membershipChange, ownershipOffer = ownershipOffer, ownershipChange = ownershipChange,
@@ -744,7 +741,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                                     publicRulesToken = rulesToken, publicLink = publicLink, invitation = invitation,
                                     listingIntent = dirtyListings[space] ?: listingIntent,
                                     draft = if (draftVersions[target]?.get() == version) draft else view.draft,
-                                    notificationPolicy = notificationPolicy, pinStatus = pinStatus,
+                                    notificationPolicy = details.notificationPolicy, pinStatus = details.pins,
                                     scrollToMessage = jump?.let { MessageScroll(it.id, showBody = true) },
                                     openedPublicReference = exact?.link ?: next.openedPublicReference,
                                     presentedAccessRevision = presentedAccessRevision,
