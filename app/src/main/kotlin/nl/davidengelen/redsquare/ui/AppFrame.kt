@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -55,9 +56,14 @@ internal enum class PrimaryDestination(override val label: Int, override val cap
 /** The icon carries one text label at its button seam; its painted path is decorative. */
 @Composable
 internal fun FrameIconButton(icon: Int, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    FrameIconButton(painterResource(icon), label, enabled, onClick)
+}
+
+@Composable
+internal fun FrameIconButton(icon: Painter, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     IconButton(onClick = onClick, enabled = enabled,
         modifier = Modifier.semantics { text = AnnotatedString(label) }) {
-        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
     }
 }
 
