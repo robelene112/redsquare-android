@@ -1402,6 +1402,11 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
             val visible = localAccess.withLock {
                 requireNotNull(client).change()
                 urgentOutbox.add(target.space)
+                if (messageId != null) mutable.update { state ->
+                    val current = state.current
+                    if (state.selected != target.space || current?.id != target.space || current.pending) state
+                    else state.copy(current = current.copy(pending = true))
+                }
                 val state = mutable.value
                 state.target() == target && state.messages.any { it.id == messageId }
             }
