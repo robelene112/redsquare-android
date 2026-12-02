@@ -1209,6 +1209,11 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                 trace("protected-send approval already pending")
                 return
             }
+            // Approval can hand off to queueing between the first state read and this claim.
+            if (mutable.value.working || selection.get() != version) {
+                protectedSendApproval.compareAndSet(version, -1)
+                return
+            }
             draft to version
         }
         scope.launch {
