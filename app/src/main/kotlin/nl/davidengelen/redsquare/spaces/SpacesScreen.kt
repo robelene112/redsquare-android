@@ -848,7 +848,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         val canManageMessages = selected.canManage
                         val canReactToMessages = selected.canReact
                         val bodyToReveal = requestedBody ?: automaticBody
-                        val roomForReplies = threadParent == null
+                        val inThread = threadParent != null
                         if (state.messages.isEmpty() && !state.contentLoaded) Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().padding(AppSpacing.screen), contentAlignment = Alignment.Center) {
                             if (state.refreshing) CircularProgressIndicator(Modifier.size(28.dp))
                             else Text(stringResource(R.string.spaces_history_not_loaded), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -871,7 +871,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                     viewportBounds = conversationBounds, list = list,
                                     bodyModifier = if (showBody) Modifier.bringIntoViewRequester(messageBody) else Modifier,
                                     restore = { account.restoreUnsentDraft(message.id) },
-                                    reply = if (accepted && roomForReplies && (!message.deleted || message.replyCount > 0))
+                                    reply = if (accepted && !inThread && (!message.deleted || message.replyCount > 0))
                                         ({ leaveExternalDestination(); account.openThread(message) }) else null,
                                     canEdit = accepted && !message.deleted && own && canWrite,
                                     canRemove = accepted && !message.deleted && canWrite && (own || canManageMessages),
