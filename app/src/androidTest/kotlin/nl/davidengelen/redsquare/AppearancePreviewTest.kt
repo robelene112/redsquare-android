@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.core.view.WindowCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -76,6 +77,24 @@ class AppearancePreviewTest {
                                 originalWallet == walletStore.loadExisting().exportJson())
                             assertEquals(SaitoBackend.OWNER, AndroidBackendStore(context).load())
                             assertTrue(peer.transactions.isEmpty()); assertTrue(peer.reports.isEmpty()); peer.assertHealthy()
+                        }
+                        fun verifyAppearance(dark: Boolean, screenshot: String) {
+                            waitForSurface(dark)
+                            var statusBarIsLight = false
+                            var navigationBarIsLight = false
+                            ui.waitUntil(5_000) {
+                                activity.onActivity {
+                                    val bars = WindowCompat.getInsetsController(it.window, it.window.decorView)
+                                    statusBarIsLight = bars.isAppearanceLightStatusBars
+                                    navigationBarIsLight = bars.isAppearanceLightNavigationBars
+                                }
+                                statusBarIsLight == !dark && navigationBarIsLight == !dark
+                            }
+                            controls.appendText(
+                                "$screenshot: light status bar=$statusBarIsLight, light navigation bar=$navigationBarIsLight\n"
+                            )
+                            unchanged()
+                            capture(screenshot)
                         }
                         fun choose(label: String) {
                             ui.openSettings()
@@ -152,22 +171,22 @@ class AppearancePreviewTest {
                             ui.onNodeWithText("Done").performClick()
                         }
                         // The harness starts with a fresh diagnostic installation. Its default must follow Android.
-                        waitForSurface(true); unchanged(); capture("default-system-dark.png")
+                        verifyAppearance(true, "default-system-dark.png")
                         choose("Light")
-                        waitForSurface(false); unchanged(); capture("light.png")
+                        verifyAppearance(false, "light.png")
                         activity.recreate()
-                        waitForSurface(false); unchanged(); capture("light-reopened.png")
+                        verifyAppearance(false, "light-reopened.png")
                         choose("Dark")
-                        waitForSurface(true); unchanged(); capture("dark.png")
+                        verifyAppearance(true, "dark.png")
                         night("no")
-                        waitForSurface(true); unchanged(); capture("dark-system-light.png")
+                        verifyAppearance(true, "dark-system-light.png")
                         activity.recreate()
-                        waitForSurface(true); unchanged(); capture("dark-reopened.png")
+                        verifyAppearance(true, "dark-reopened.png")
                         night("yes")
                         choose("System default")
-                        waitForSurface(true); unchanged(); capture("system-dark.png")
+                        verifyAppearance(true, "system-dark.png")
                         night("no")
-                        waitForSurface(false); unchanged(); capture("system-light.png")
+                        verifyAppearance(false, "system-light.png")
                     }
                 }
             }
