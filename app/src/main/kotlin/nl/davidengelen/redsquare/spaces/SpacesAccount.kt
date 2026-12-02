@@ -763,16 +763,21 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         mutable.value.target()?.takeIf { it.space == space }?.let { editDraft(space, it.channel, text, it.thread) }
     }
     fun editDraft(space: String, channel: String, text: String, thread: String? = null) {
-        if (closed.get() || navigationSaving.get()) return
         val target = Target(space, channel, thread)
-        dirtyDrafts[target] = text
-        val version = draftVersions.getOrPut(target) { AtomicLong() }.incrementAndGet()
-        mutable.update { if (it.target() == target) it.copy(draft = text) else it }
+        val version = synchronized(navigationChanges) {
+            if (closed.get() || navigationSaving.get()) return
+            dirtyDrafts[target] = text
+            val edited = draftVersions.getOrPut(target) { AtomicLong() }.incrementAndGet()
+            mutable.update { if (it.target() == target) it.copy(draft = text) else it }
+            edited
+        }
         scope.launch {
             try { localAccess.withLock {
                 if (draftVersions[target]?.get() == version) {
                     requireNotNull(client).saveDraft(target, text)
-                    dirtyDrafts.remove(target, text)
+                    synchronized(navigationChanges) {
+                        if (draftVersions[target]?.get() == version) dirtyDrafts.remove(target, text)
+                    }
                 }
             } }
             catch (cancelled: CancellationException) { throw cancelled }
@@ -1195,32 +1200,63 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
     }
 
     private fun queueSend(space: String? = null, requestedDraft: String? = null) {
-        val before = mutable.value
-        val target = before.target() ?: return
-        if (space != null && (target.space != space || before.current?.protectedChat == null)) return
-        val text = requestedDraft ?: before.draft
-        if (text.isBlank()) return
-        trace("send protected=${space != null} draftChanged=${before.draft != text} working=${before.working}")
+        val (target, text, draftRevision) = synchronized(navigationChanges) {
+            val before = mutable.value
+            val target = before.target() ?: return
+            if (space != null && (target.space != space || before.current?.protectedChat == null)) return
+            val text = requestedDraft ?: before.draft
+            if (text.isBlank()) return
+            trace("send protected=${space != null} draftChanged=${before.draft != text} working=${before.working}")
+            val revision = if (before.draft == text) draftVersions.getOrPut(target) { AtomicLong() }.get() else null
+            Triple(target, text, revision)
+        }
         localAction(refreshAfter = true) {
             localAccess.withLock {
                 val current = requireNotNull(client)
-                val composer = mutable.value
-                val queued = traceLocalWork("queue-composer-message") {
-                    current.sendFromComposer(target.space, target.channel, text, current.parent(target),
-                        replaceSavedDraft = composer.target() == target && composer.draft == text)
+                fun displayedDraftStillMatches() = draftRevision != null && draftVersions[target]?.get() == draftRevision
+                val queued = try {
+                    traceLocalWork("queue-composer-message") {
+                        current.sendFromComposer(target.space, target.channel, text, current.parent(target),
+                            consumeDisplayedDraft = displayedDraftStillMatches())
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) {
+                    // Keep the draft recoverable before surfacing a failed queue operation.
+                    if (displayedDraftStillMatches()) try { current.saveDraft(target, text) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (saveFailure: Exception) { if (saveFailure !== failure) failure.addSuppressed(saveFailure) }
+                    throw failure
+                }
+                val clearSavedAnchor = synchronized(navigationChanges) {
+                    updateWindow(target, null)
+                    val consumed = displayedDraftStillMatches()
+                    if (consumed) {
+                        requireNotNull(draftVersions[target]).incrementAndGet()
+                        dirtyDrafts.remove(target, text)
+                    }
+                    val clear = destinationVisit?.target != target
+                    if (clear) dirtyAnchors.remove(target)
+                    mutable.update {
+                        if (it.target() != target) it else it.copy(
+                            draft = if (consumed && it.draft == text) "" else it.draft, anchor = null,
+                            followingLatest = true, scrollToMessage = MessageScroll(queued))
+                    }
+                    clear
                 }
                 urgentOutbox.add(target.space)
                 wake.trySend(Unit)
-                updateWindow(target, null)
-                if (destinationVisit?.target != target) {
-                    dirtyAnchors.remove(target)
-                    current.saveAnchor(target, null)
+                if (clearSavedAnchor && destinationVisit?.target != target) {
+                    try { current.saveAnchor(target, null) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (failure: Exception) {
+                        // The signed message is already durable. Retain the separate reading-position write for retry.
+                        trace("clear sent message reading position=${failure.javaClass.simpleName}")
+                        if (destinationVisit?.target != target) {
+                            val clear = SavedViewport(null, SystemClock.elapsedRealtime() + READING_POSITION_SETTLE_MILLIS)
+                            if (dirtyAnchors.putIfAbsent(target, clear) == null) scheduleAnchorWrites()
+                        }
+                    }
                 }
-                mutable.update { if (it.target() == target && it.draft == text) {
-                    draftVersions.getOrPut(target) { AtomicLong() }.incrementAndGet()
-                    dirtyDrafts.remove(target, text)
-                    it.copy(draft = "", anchor = null, followingLatest = true, scrollToMessage = MessageScroll(queued))
-                } else if (it.target() == target) it.copy(anchor = null, followingLatest = true, scrollToMessage = MessageScroll(queued)) else it }
             }
             publish()
         }

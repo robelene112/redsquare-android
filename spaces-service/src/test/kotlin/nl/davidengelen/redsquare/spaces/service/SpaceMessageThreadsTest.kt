@@ -15,6 +15,8 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.sql.DriverManager
+import java.sql.SQLException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -27,17 +29,36 @@ class SpaceMessageThreadsTest {
     @Test fun queuedComposerContentReplacesOnlyItsOwnSavedDraft() = runBlocking<Unit> {
         val service = wallet(2)
         SpacesServiceStore(files.newFolder("composer-draft-service").toPath(), service, clock).use { remote ->
-            SqliteClientFixture(files.newFile("composer-draft.sqlite").absolutePath).use { disk ->
-                val writer = SpaceClient(wallet(1), "fixture-node", service.publicKey, disk, clock) { remote.exchange(it.envelope()) }
+            val path = files.newFile("composer-draft.sqlite").absolutePath
+            fun client(disk: SqliteClientFixture) =
+                SpaceClient(wallet(1), "fixture-node", service.publicKey, disk, clock) { remote.exchange(it.envelope()) }
+            SqliteClientFixture(path).use { disk ->
+                val writer = client(disk)
                 val space = writer.create(SpaceProfile("Composer drafts", visibility = SpaceVisibility.PUBLIC))
                 writer.flush(space)
                 val channel = writer.community(space).channel
                 writer.saveDraft(space, "Earlier saved channel draft", channel)
-                assertThrows(IllegalArgumentException::class.java) {
-                    writer.sendFromComposer(space, channel, "", null, replaceSavedDraft = true)
+                DriverManager.getConnection("jdbc:sqlite:$path").use { db ->
+                    db.createStatement().use { sql ->
+                        sql.execute("""
+                            CREATE TRIGGER reject_draft_removal BEFORE DELETE ON entries
+                            WHEN OLD.key = '$space/draft'
+                              AND EXISTS (SELECT 1 FROM entries WHERE key LIKE '$space/pending/%')
+                            BEGIN SELECT RAISE(FAIL, 'composer draft removal failed'); END
+                        """.trimIndent())
+                        val failed = assertThrows(SQLException::class.java) {
+                            writer.sendFromComposer(space, channel, "Visible channel draft", null, consumeDisplayedDraft = true)
+                        }
+                        assertTrue(failed.message.orEmpty().contains("composer draft removal failed"))
+                        SqliteClientFixture(path).use { reopened ->
+                            val rewound = client(reopened)
+                            assertEquals("Earlier saved channel draft", rewound.draft(space, channel))
+                            assertTrue(rewound.timeline(space, channel = channel).isEmpty())
+                        }
+                        sql.execute("DROP TRIGGER reject_draft_removal")
+                    }
                 }
-                assertEquals("Earlier saved channel draft", writer.draft(space, channel))
-                val root = writer.sendFromComposer(space, channel, "Visible channel draft", null, replaceSavedDraft = true)
+                val root = writer.sendFromComposer(space, channel, "Visible channel draft", null, consumeDisplayedDraft = true)
                 assertEquals("", writer.draft(space, channel))
                 assertEquals(root, writer.timeline(space, channel = channel).single { it.pending }.id)
                 writer.flush(space)
@@ -45,13 +66,13 @@ class SpaceMessageThreadsTest {
 
                 writer.saveDraft(space, "Unrelated channel draft", channel)
                 writer.saveThreadDraft(space, parent, "Earlier saved reply draft", channel)
-                val reply = writer.sendFromComposer(space, channel, "Visible reply draft", parent, replaceSavedDraft = true)
+                val reply = writer.sendFromComposer(space, channel, "Visible reply draft", parent, consumeDisplayedDraft = true)
                 assertEquals("", writer.threadDraft(space, parent, channel))
                 assertEquals(reply, writer.thread(space, parent, channel = channel).single { it.pending }.id)
                 assertEquals("Unrelated channel draft", writer.draft(space, channel))
 
                 writer.saveThreadDraft(space, parent, "Newer writing after the tap", channel)
-                writer.sendFromComposer(space, channel, "An older snapshot from the composer", parent, replaceSavedDraft = false)
+                writer.sendFromComposer(space, channel, "An older snapshot from the composer", parent, consumeDisplayedDraft = false)
                 assertEquals("Newer writing after the tap", writer.threadDraft(space, parent, channel))
             }
         }
