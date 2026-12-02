@@ -24,6 +24,7 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
     private val onDeliveryAttempt: suspend (Delivery) -> Unit = {},
     private val onReadScopeChanged: (String, Long) -> Unit = { _, _ -> },
     private val onMessageDeliveryAttempt: suspend (MessageDeliveryAttempt) -> Unit = { onDeliveryAttempt(Delivery.CONTENT) },
+    private val onMessageDeliveryConfirmed: suspend (MessageDeliveryAttempt) -> Unit = {},
     private val exchange: suspend (SaitoTransaction) -> String) {
     init { require(node.isNotBlank() && node.length <= 2048 && SaitoWallet.isPublicKey(service)) }
 
@@ -58,6 +59,18 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
 
     data class Channel(val id: String, val profile: SpaceChannelProfile, val visibility: SpaceVisibility, val ready: Boolean, val unread: Long? = null, val hasUnread: Boolean? = null,
         val archived: Boolean = false, val allowedMembers: Set<String>? = null, val metadataReady: Boolean = false, val categoryId: String? = null, val personalUnread: Long? = null)
+    data class ReadIndicators(val unread: Long?, val hasUnread: Boolean?, val personalUnread: Long?)
+    fun conversationReadIndicators(space: String, channel: String): Pair<Community, ReadIndicators>? = store.project { store.transaction {
+        owned()
+        if (!journal(space).canAccessChannel(wallet.publicKey, channel)) return@transaction null
+        communityFromStore(space, channel) to readIndicators(space, channel, channelState(space, channel))
+    } }
+
+    private fun SpaceClientStore.Transaction.readIndicators(space: String, channel: String, data: JsonObject): ReadIndicators {
+        val attention = cachedAttention(space, channel)
+        return ReadIndicators(data.get("unread")?.asLong, attention.hasUnread ?: unreadActivity(data)?.takeIf { it }, attention.personal)
+    }
+
     fun channels(space: String): List<Channel> = store.transaction {
         owned()
         val state = state(space)
@@ -74,10 +87,10 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
                 channelState(space, metadataGroupId, state).get("joined")?.asBoolean == true
             profile?.let { visible ->
                 val category = record.categoryId?.let { categoryProfile(space, it, state, journal)?.name }
-                val attention = cachedAttention(space, id)
+                val indicators = readIndicators(space, id, data)
                 Channel(id, visible.copy(category = category ?: visible.category), record.visibility, record.visibility == SpaceVisibility.PUBLIC ||
                 data.get("joined")?.asBoolean == true && record.retiredDevices.isEmpty(),
-                data.get("unread")?.asLong, attention.hasUnread ?: unreadActivity(data)?.takeIf { it }, record.archived, record.allowedMembers, metadataReady, record.categoryId, attention.personal) }
+                indicators.unread, indicators.hasUnread, record.archived, record.allowedMembers, metadataReady, record.categoryId, indicators.personalUnread) }
         }
     }
     data class Category(val id: String, val profile: SpaceCategoryProfile, val isPrivate: Boolean)
@@ -3290,12 +3303,12 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
             // Presentation observes the durable attempt before transport can
             // suspend. Signed read RPCs have no outbox change to project.
             val contentKind = outbound.body.get("content_kind")?.asString
+            val message = if (contentKind == "message" || contentKind == "thread-reply")
+                MessageDeliveryAttempt(space, requireNotNull(messageChannel(outbound.body)), messageThread(outbound.body), transaction.id)
+            else null
             when {
                 outbound.body.text("kind") in CONTROL_KINDS -> onDeliveryAttempt(Delivery.CONTROL)
-                contentKind == "message" || contentKind == "thread-reply" -> {
-                    val channel = requireNotNull(messageChannel(outbound.body))
-                    onMessageDeliveryAttempt(MessageDeliveryAttempt(space, channel, messageThread(outbound.body), transaction.id))
-                }
+                message != null -> onMessageDeliveryAttempt(message)
                 else -> onDeliveryAttempt(Delivery.CONTENT)
             }
             val result = exchange(transaction)
@@ -3341,6 +3354,7 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
                 if (outbound.body.get("content_kind")?.asString == "message-pin")
                     reconcilePinTarget(space, outbound.body.text("channel_id"), outbound.body.text("target_message_id"))
             }
+            if (message != null && received.body.text("stream") == "content") onMessageDeliveryConfirmed(message)
         }
     }
 

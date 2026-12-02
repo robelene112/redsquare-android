@@ -316,6 +316,10 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
             val started = if (fixtureTrace) android.os.SystemClock.elapsedRealtime() else 0L
             markMessageAttempted(attempt)
             if (fixtureTrace) trace("message delivery statusMs=${android.os.SystemClock.elapsedRealtime() - started}")
+        }, onMessageDeliveryConfirmed = { delivery ->
+            try { showMessageConfirmation(delivery) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { trace("message confirmation projection=${failure.javaClass.simpleName}") }
         }) { original -> peerCall {
             val started = if (fixtureTrace) android.os.SystemClock.elapsedRealtime() else 0L
             val connection = authenticatedPeer()
@@ -1453,15 +1457,43 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
     fun markRead(space: String, channel: String, position: Long, thread: String? = null) {
         val target = Target(space, channel, thread)
         scope.launch {
-            try { localAccess.withLock {
-                val current = requireNotNull(client)
-                if (thread == null) current.markRead(space, channel, position)
-                else current.markThreadRead(space, requireNotNull(current.message(space, thread, channel)), position, channel)
-            }; publish(includeCommunities = canRefreshCommunityList()) }
+            try {
+                val updated = localAccess.withLock {
+                    val current = requireNotNull(client)
+                    if (thread == null) current.markRead(space, channel, position)
+                    else current.markThreadRead(space, requireNotNull(current.message(space, thread, channel)), position, channel)
+                    publishReadIndicators(current, target)
+                }
+                if (!updated) publish(includeCommunities = canRefreshCommunityList())
+            }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { mutable.update { if (it.target() == target) it.copy(problem = Problem.SAVE) else it } }
         }
     }
+
+    /** A read cursor changes badges. Reload the full view only when its authority or route changed. */
+    private fun publishReadIndicators(current: SpaceClient, target: Target): Boolean {
+        val revision = current.readScopeRevision(target.space)
+        val view = mutable.value
+        val displayed = view.current ?: return false
+        fun applies(state: State) = state.target() == target && !state.loadingChannel && !state.projectingDestination &&
+            !state.exactDestination && !state.destinationReadDenied && state.presentedAccessRevision == revision &&
+            current.readScopeRevision(target.space) == revision
+        if (!applies(view)) return false
+        val (aggregate, indicators) = current.conversationReadIndicators(target.space, target.channel) ?: return false
+        fun SpaceClient.Community.withReadIndicators() = copy(unread = aggregate.unread,
+            hasUnread = aggregate.hasUnread, personalUnread = aggregate.personalUnread)
+        if (displayed.withReadIndicators() != aggregate) return false
+        val before = mutable.getAndUpdate { state ->
+            if (!applies(state) || state.current?.withReadIndicators() != aggregate) state
+            else state.copy(current = aggregate, channels = state.channels.map { channel ->
+                if (channel.id != target.channel) channel else channel.copy(unread = indicators.unread,
+                    hasUnread = indicators.hasUnread, personalUnread = indicators.personalUnread)
+            }, communities = state.communities.map { if (it.id == target.space) it.withReadIndicators() else it })
+        }
+        return applies(before) && before.current?.withReadIndicators() == aggregate
+    }
+
     fun restoreUnsentDraft(messageId: String) {
         val before = mutable.value
         val space = before.selected ?: return
@@ -1582,6 +1614,30 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
             needsAccessRefresh(before)
         }
         if (needsProjection) publish(includeCommunities = canRefreshCommunityList())
+    }
+
+    private suspend fun showMessageConfirmation(delivery: SpaceClient.MessageDeliveryAttempt) {
+        val target = Target(delivery.space, delivery.channel, delivery.thread)
+        localAccess.withLock {
+            val current = client ?: return@withLock
+            val revision = current.readScopeRevision(target.space)
+            fun applies(view: State): Boolean = view.target() == target && view.followingLatest && !view.hasLater &&
+                !view.loadingChannel && !view.projectingDestination && !view.exactDestination && !view.destinationReadDenied &&
+                view.presentedAccessRevision == revision && current.readScopeRevision(target.space) == revision &&
+                view.messages.lastOrNull()?.let { it.id == delivery.message && it.pending } == true
+            if (!applies(mutable.value)) return@withLock
+            val confirmed = current.message(target.space, delivery.message, target.channel) ?: return@withLock
+            val position = confirmed.position ?: return@withLock
+            val authority = current.community(target.space, target.channel)
+            mutable.update { view ->
+                val displayed = view.current
+                if (!applies(view) || displayed == null ||
+                    authority.copy(pending = displayed.pending, unread = displayed.unread, hasUnread = displayed.hasUnread,
+                        personalUnread = displayed.personalUnread) != displayed ||
+                    view.messages.dropLast(1).any { it.position?.let { before -> before < position } != true }) view
+                else view.copy(messages = view.messages.dropLast(1) + confirmed, current = displayed.copy(pending = authority.pending))
+            }
+        }
     }
 
     fun consumeRecoveredHistory(archive: SpaceCrypto.Scope) {

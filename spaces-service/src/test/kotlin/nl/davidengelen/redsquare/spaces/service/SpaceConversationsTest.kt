@@ -40,8 +40,16 @@ class SpaceConversationsTest {
                 var holdControl = false
                 var holdFirstPage = false
                 val attempts = mutableListOf<SpaceClient.MessageDeliveryAttempt>()
-                val author = SpaceClient(owner, "fixture-node", service.publicKey, local, clock,
-                    onMessageDeliveryAttempt = { attempts.add(it) }) { tx ->
+                val confirmations = mutableListOf<SpaceClient.MessageDeliveryAttempt>()
+                lateinit var author: SpaceClient
+                author = SpaceClient(owner, "fixture-node", service.publicKey, local, clock,
+                    onMessageDeliveryAttempt = { attempts.add(it) },
+                    onMessageDeliveryConfirmed = { delivery ->
+                        val confirmed = requireNotNull(author.message(delivery.space, delivery.message, delivery.channel))
+                        assertEquals(receivedPositions.getValue(delivery.message), confirmed.position)
+                        assertTrue(!confirmed.pending && !confirmed.rejected)
+                        confirmations.add(delivery)
+                    }) { tx ->
                     val envelope = tx.envelope()
                     val body = SaitoEnvelope.decode(envelope).body
                     if (body.get("request")?.asString == "read") {
@@ -98,6 +106,7 @@ class SpaceConversationsTest {
                 assertEquals(listOf(receivedPositions.getValue(later) + 1), contentCursors)
                 val channel = author.community(space).channel
                 assertEquals(listOf(original, later).map { SpaceClient.MessageDeliveryAttempt(space, channel, null, it) }, attempts)
+                assertEquals(attempts, confirmations)
                 val timeline = author.timeline(space)
                 assertEquals(listOf(original, later), timeline.map { it.id })
                 assertTrue(timeline.all { it.position != null && !it.pending && !it.rejected })
