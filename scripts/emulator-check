@@ -14,7 +14,7 @@ evidence="$repo_dir/.scratch/device-evidence/api-$TEST_DEVICE_API"
 gpu_mode=swiftshader_indirect
 if [[ "$platform_render_control" == true && -n "${PLATFORM_RENDER_SLOT:-}" ]]; then
     case "$PLATFORM_RENDER_SLOT:$PLATFORM_RENDER_GPU" in
-        reference:swiftshader_indirect|current:swiftshader|current-repeat:swiftshader|reference-repeat:swiftshader_indirect) ;;
+        reference:swiftshader_indirect|current:swangle|current-repeat:swangle|reference-repeat:swiftshader_indirect) ;;
         *) echo 'Unknown paired platform control' >&2; exit 2 ;;
     esac
     evidence="$evidence-$PLATFORM_RENDER_SLOT"

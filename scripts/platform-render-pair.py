@@ -7,8 +7,8 @@ from tempfile import TemporaryDirectory
 
 device = Path('.scratch/device-evidence')
 device.mkdir(parents=True, exist_ok=True)
-order = [('reference', 'swiftshader_indirect'), ('current', 'swiftshader'),
-         ('current-repeat', 'swiftshader'), ('reference-repeat', 'swiftshader_indirect')]
+order = [('reference', 'swiftshader_indirect'), ('current', 'swangle'),
+         ('current-repeat', 'swangle'), ('reference-repeat', 'swiftshader_indirect')]
 (device / 'platform-control-order.json').write_text(json.dumps(order) + '\n')
 failed = []
 for name, backend in order:
