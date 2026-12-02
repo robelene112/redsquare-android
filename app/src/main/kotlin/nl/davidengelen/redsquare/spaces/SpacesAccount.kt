@@ -1393,10 +1393,10 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         }
     }
     fun editMessage(target: Target, message: SpaceClient.Message, text: String, onQueued: () -> Unit) =
-        changeMessage(target, message.id, onQueued) { editMessage(target.space, message, text, target.channel) }
+        changeMessage(target, onQueued, message.id) { editMessage(target.space, message, text, target.channel) }
     fun deleteMessage(target: Target, message: SpaceClient.Message, onQueued: () -> Unit) =
-        changeMessage(target, message.id, onQueued) { deleteMessage(target.space, message, target.channel) }
-    private fun changeMessage(target: Target, messageId: String, onQueued: () -> Unit, change: SpaceClient.() -> String) {
+        changeMessage(target, onQueued, message.id) { deleteMessage(target.space, message, target.channel) }
+    private fun changeMessage(target: Target, onQueued: () -> Unit, messageId: String? = null, change: SpaceClient.() -> String) {
         if (mutable.value.target() != target) return
         localAction(isCurrent = { mutable.value.target() == target }, refreshAfter = true) {
             val visible = localAccess.withLock {
@@ -1407,7 +1407,8 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
             }
             wake.trySend(Unit)
             onQueued()
-            if (visible) publish(includeCommunities = false, expectedTarget = target)
+            if (messageId == null) publish()
+            else if (visible) publish(includeCommunities = false, expectedTarget = target)
         }
     }
     fun readingPosition(space: String, followLatest: Boolean) {
