@@ -424,8 +424,8 @@ class SpacesJourneyTest {
             val space = command("join", JsonObject().apply { addProperty("link", link) }).get("space").asString
             UiDevice.getInstance(instrumentation).pressBack()
             ui.waitUntil(20_000) { ui.onNodeWithText("Reply from independent member").isDisplayed() }
-            fun rowAction(text: String, label: String) = ui.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(
-                hasTestTag("spaces-message") and hasAnyDescendant(hasText(text))))
+            fun messageRow(text: String) = hasTestTag("spaces-message") and hasAnyDescendant(hasText(text))
+            fun rowAction(text: String, label: String) = ui.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(messageRow(text)))
             fun observation(text: String, parent: String? = null): JsonObject = command("message-observation", JsonObject().apply {
                 addProperty("space", space); addProperty("text", text); parent?.let { addProperty("parent", it) }
             })
@@ -452,9 +452,17 @@ class SpacesJourneyTest {
             capture("pins-01-root-list")
             val incomingPins = command("populate", JsonObject().apply { addProperty("space", space); addProperty("count", 60) })
             var pinsConsumed = JsonObject()
-            ui.waitUntil(15_000) {
-                pinsConsumed = command("message-consumption", incomingPins.deepCopy())
-                pinsConsumed.get("observed").asBoolean && ui.onAllNodes(hasText(rootText) and !hasAnyAncestor(isDialog())).fetchSemanticsNodes().isEmpty()
+            val retainedRootRows = ui.onAllNodes(messageRow(rootText))
+            withFailureCapture({
+                File(evidence, "pins-consumption-failure.json").writeText(JsonObject().apply {
+                    add("consumption", pinsConsumed)
+                    addProperty("remainingConversationRows", retainedRootRows.fetchSemanticsNodes().size)
+                }.toString())
+            }) {
+                ui.waitUntil(15_000) {
+                    pinsConsumed = command("message-consumption", incomingPins.deepCopy())
+                    pinsConsumed.get("observed").asBoolean && retainedRootRows.fetchSemanticsNodes().isEmpty()
+                }
             }
             ui.onNode(hasText(rootText) and hasAnyAncestor(isDialog())).assertIsDisplayed()
             activity.recreate()
