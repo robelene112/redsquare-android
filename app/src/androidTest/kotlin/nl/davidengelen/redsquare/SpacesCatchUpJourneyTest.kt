@@ -629,6 +629,11 @@ class SpacesCatchUpJourneyTest {
                 if (previewManifest != null) {
                     checkCompactBetaUpdate()
                     checked.addProperty("compactBetaReviewPage", PUBLIC_BETA_REVIEW_PAGE)
+                    if (viewportId == "V01") {
+                        val switchApps = context.getString(R.string.switch_app, context.getString(R.string.spaces_title))
+                        val height = ui.onNodeWithContentDescription(switchApps).getUnclippedBoundsInRoot().height
+                        assertTrue("The narrow module selector fits a single line: $height", height <= 64.dp)
+                    }
                 }
                 if (viewportId == "V01" || expectedLandscape &&
                     checked.get("heightDp").asInt <= nl.davidengelen.redsquare.spaces.SHORT_SPACES_WINDOW_DP) {

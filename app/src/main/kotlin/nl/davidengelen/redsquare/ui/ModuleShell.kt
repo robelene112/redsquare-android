@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import nl.davidengelen.redsquare.saito.SaitoRegistry
 import nl.davidengelen.redsquare.saito.SaitoBackend
@@ -50,11 +51,12 @@ internal fun AppHeader(node: String?, owner: String?, module: AppModule, walletE
     onCompactUpdate: (() -> Unit)? = null) {
     val switchLabel = stringResource(R.string.switch_app, stringResource(module.title))
     val accountLabel = stringResource(R.string.account)
+    val narrowHeader = compactHeader && LocalConfiguration.current.screenWidthDp <= 360
     var appsOpen by remember { mutableStateOf(false) }
     var accountOpen by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = if (narrowHeader) AppSpacing.small else AppSpacing.screen)) {
         Row(Modifier.fillMaxWidth().heightIn(min = if (compactHeader) 48.dp else 60.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+            horizontalArrangement = Arrangement.spacedBy(if (narrowHeader) 4.dp else AppSpacing.small)) {
             Box(Modifier.weight(1f)) {
                 OutlinedButton(onClick = { appsOpen = true }, enabled = walletEnabled, modifier = Modifier.heightIn(min = 48.dp)
                     .semantics { contentDescription = switchLabel },
@@ -62,13 +64,14 @@ internal fun AppHeader(node: String?, owner: String?, module: AppModule, walletE
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface,
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+                    contentPadding = PaddingValues(horizontal = if (narrowHeader) 8.dp else 12.dp, vertical = 8.dp)) {
                     // The selector already carries its full accessible name once.
                     Text(stringResource(module.title), Modifier.weight(1f, fill = false).clearAndSetSemantics { },
                         style = if (LocalDensity.current.fontScale > 1.3f) MaterialTheme.typography.titleMedium
-                            else MaterialTheme.typography.titleLarge)
-                    Spacer(Modifier.width(8.dp))
-                    Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(18.dp))
+                            else MaterialTheme.typography.titleLarge,
+                        softWrap = !narrowHeader, overflow = if (narrowHeader) TextOverflow.Ellipsis else TextOverflow.Clip)
+                    Spacer(Modifier.width(if (narrowHeader) 4.dp else 8.dp))
+                    Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(if (narrowHeader) 16.dp else 18.dp))
                 }
                 DesignSheet(appsOpen, stringResource(R.string.apps_title), { appsOpen = false }) { firstAction ->
                     Text(stringResource(R.string.apps_summary), style = MaterialTheme.typography.bodySmall,
