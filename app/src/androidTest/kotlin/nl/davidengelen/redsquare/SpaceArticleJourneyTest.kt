@@ -17,6 +17,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import nl.davidengelen.redsquare.saito.AndroidBackendStore
 import nl.davidengelen.redsquare.saito.SaitoBackend
+import nl.davidengelen.redsquare.saito.SaitoPeer
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -166,14 +167,20 @@ class SpaceArticleJourneyTest {
                     heldRead = request("article-held-read")
                     heldRead.get("held").asBoolean
                 }
+                val heldIndex = heldRead.get("index").asInt
+                SaitoPeer.watchOwnedProofCallback(heldIndex)
                 val close = ui.onNode(hasContentDescription("Close sheet") and hasClickAction())
                 ui.waitUntil(5_000) { close.isDisplayed() }
                 close.performTouchInput { click() }
-                ui.waitUntil(5_000) { !ui.onNodeWithText("Open Space article").isDisplayed() }
+                ui.waitUntil(5_000) {
+                    !ui.onNodeWithText("Open Space article").isDisplayed() && SaitoPeer.cancelledOwnedProofCallback(heldIndex)
+                }
                 switchChannel("Reading room")
                 assertTrue(request("article-release-read").get("released").asBoolean)
                 clickWhenVisible("Write article")
-                ui.waitUntil(10_000) { ui.onNode(hasText(sequel) and hasSetTextAction()).isDisplayed() }
+                ui.waitUntil(10_000) {
+                    SaitoPeer.discardedOwnedProofCallback(heldIndex) && ui.onNode(hasText(sequel) and hasSetTextAction()).isDisplayed()
+                }
                 ui.onNodeWithText(title).assertDoesNotExist()
                 proof = request("article-proof", pending)
                 assertEquals(saved.get("original").asString, proof.get("original").asString)
@@ -185,6 +192,8 @@ class SpaceArticleJourneyTest {
                 proof.addProperty("channelDraftsStayedSeparate", true)
                 proof.addProperty("lateLinkStayedInOriginalScope", true)
                 proof.addProperty("heldReadRequest", heldRead.get("request").asString)
+                proof.addProperty("heldReadIndex", heldIndex)
+                proof.addProperty("lateReplyDiscarded", SaitoPeer.discardedOwnedProofCallback(heldIndex))
                 File(evidence, "articles-result.json").writeText(proof.toString())
             }
         }

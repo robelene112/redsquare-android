@@ -408,14 +408,23 @@ object SpacesNativeHost {
                                         "/article-held-read" -> {
                                             check(articleMode)
                                             JsonObject().apply {
-                                                val id = peer.heldSpacesArticleReadId()
-                                                addProperty("held", id != null)
-                                                addProperty("request", id)
+                                                val held = peer.heldSpacesArticleRead()
+                                                addProperty("held", held != null)
+                                                addProperty("request", held?.first)
+                                                addProperty("index", held?.second)
                                             }
                                         }
                                         "/article-release-read" -> {
                                             check(articleMode)
                                             JsonObject().apply { addProperty("released", peer.releaseSpacesArticleRead()) }
+                                        }
+                                        "/article-released-read" -> {
+                                            check(articleMode)
+                                            val released = requireNotNull(peer.releasedSpacesArticleRead())
+                                            JsonObject().apply {
+                                                addProperty("request", released.first)
+                                                addProperty("index", released.second)
+                                            }
                                         }
                                         "/drop-next-read" -> {
                                             check(discoveryMode && peer.withheldSpacesReads.isEmpty())

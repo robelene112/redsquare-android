@@ -36,6 +36,7 @@ internal class ControlledFeedPeer(@Volatile var rows: String,
     private val holdNextDestinationRead = java.util.concurrent.atomic.AtomicBoolean()
     private data class HeldSpacesReply(val request: String, val index: Int, val send: () -> Boolean)
     private val heldArticleReply = java.util.concurrent.atomic.AtomicReference<HeldSpacesReply?>(null)
+    private val releasedArticleRead = java.util.concurrent.atomic.AtomicReference<Pair<String, Int>?>(null)
     private val heldDestinationReply = java.util.concurrent.atomic.AtomicReference<HeldSpacesReply?>(null)
     private class ContentReadGate(val caller: String, val channel: String, val afterControl: String) {
         val controlDelivered = java.util.concurrent.atomic.AtomicBoolean()
@@ -44,9 +45,16 @@ internal class ControlledFeedPeer(@Volatile var rows: String,
     private val heldContentReply = java.util.concurrent.atomic.AtomicReference<HeldSpacesReply?>(null)
     fun holdNextSpacesArticleRead() {
         check(heldArticleReply.get() == null && holdNextArticleRead.compareAndSet(false, true))
+        releasedArticleRead.set(null)
     }
-    fun heldSpacesArticleReadId(): String? = heldArticleReply.get()?.request
-    fun releaseSpacesArticleRead(): Boolean = heldArticleReply.getAndSet(null)?.send?.invoke() == true
+    fun heldSpacesArticleRead(): Pair<String, Int>? = heldArticleReply.get()?.let { it.request to it.index }
+    fun releasedSpacesArticleRead(): Pair<String, Int>? = releasedArticleRead.get()
+    fun releaseSpacesArticleRead(): Boolean {
+        val reply = heldArticleReply.getAndSet(null) ?: return false
+        if (!reply.send()) return false
+        releasedArticleRead.set(reply.request to reply.index)
+        return true
+    }
     fun holdNextSpacesDestinationRead() {
         check(heldDestinationReply.get() == null && holdNextDestinationRead.compareAndSet(false, true))
     }

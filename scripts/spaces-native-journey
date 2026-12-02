@@ -1432,13 +1432,14 @@ try:
                 not proof['lateLinkStayedInOriginalScope']):
             raise RuntimeError('Article round trip did not satisfy its independent expected effects')
         held_read = proof['heldReadRequest']
-        if not re.fullmatch(r'[0-9a-f]{128}', held_read):
-            raise RuntimeError('Held article read was missing its exact observed request')
-        log = adb('logcat', '-d', '-v', 'threadtime', '-s', 'SpacesAccount138:D', '*:S', timeout=10).stdout.decode(errors='replace')
-        receipt = re.findall(rf'^.*?\s+{proof["newPid"]}\s+\d+\s+D\s+SpacesAccount138:\s+request={held_read[:10]} returnedMs=\d+\s*$', log, re.M)
-        if len(receipt) != 1:
-            raise RuntimeError('Android did not observe the held signed reply in the recovered process')
-        (evidence / 'held-article-read-device-return.txt').write_text(receipt[0] + '\n')
+        callback = proof['heldReadIndex']
+        released = command(control_port, 'article-released-read')
+        if (not re.fullmatch(r'[0-9a-f]{128}', held_read) or type(callback) is not int or callback <= 0 or
+                released != {'request': held_read, 'index': callback} or proof['lateReplyDiscarded'] is not True):
+            raise RuntimeError('The recovered Android process did not discard the independently released article reply')
+        (evidence / 'held-article-read-device-return.json').write_text(json.dumps({
+            'pid': proof['newPid'], **released, 'discarded': True,
+        }, indent=2))
         (evidence / 'articles-result.json').write_text(json.dumps(proof, indent=2))
         finish_record(*movies[-1])
         command(control_port, 'stop')
