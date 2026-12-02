@@ -39,19 +39,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.snapshots.Snapshot
 import nl.davidengelen.redsquare.feed.LocalPostNavigation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.MeasurePolicy
-import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.testTag
@@ -696,7 +691,8 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 firstVisibleItemScrollOffset = if (anchorIndex >= 0) state.anchor?.offset?.coerceAtLeast(0) ?: 0 else 0,
                             )
                         }
-                        val conversationBounds = remember(list) { LayoutBoundsHolder() }
+                        val visibleAuthors = remember(list) { mutableStateOf<Set<String>>(emptySet()) }
+                        ObserveVisibleConversationAuthors(visibleAuthors)
                         var initialPage by remember { mutableStateOf(true) }
                         var latestBodyView by remember { mutableStateOf<LatestBodyView?>(null) }
                         val compactLatest = state.messages.lastOrNull()?.id?.takeIf {
@@ -733,18 +729,24 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 // The saved offset belongs to firstVisibleItemIndex, so pair its actual key.
                                 var first: SpaceClient.Message? = null
                                 var read: Long? = null
+                                val authors = mutableSetOf<String>()
                                 val messages = latestMessages
-                                for (item in list.layoutInfo.visibleItemsInfo) {
+                                val layout = list.layoutInfo
+                                for (item in layout.visibleItemsInfo) {
                                     val message = messages[item.key as? String] ?: continue
                                     if (item.index == firstIndex) first = message
                                     message.position?.let { position -> read = maxOf(read ?: position, position) }
+                                    if (item.offset < layout.viewportEndOffset && item.offset + item.size > layout.viewportStartOffset)
+                                        authors.add(message.author)
                                 }
                                 val anchor = first?.let { message ->
                                     val position = message.position ?: return@let null
                                     SpaceClient.ReadingAnchor(message.id, position, list.firstVisibleItemScrollOffset, latestWindow)
                                 }
-                                ChannelViewport(anchor, !(list.canScrollForward || list.isScrollInProgress), autoScrolling || initialPage || overlayMode != null || pinsModal, list.isScrollInProgress, read)
+                                ChannelViewport(anchor, !(list.canScrollForward || list.isScrollInProgress),
+                                    autoScrolling || initialPage || overlayMode != null || pinsModal, list.isScrollInProgress, read, authors)
                             }.onCompletion { account.conversationScrolling(target, false) }.collect { viewport ->
+                                visibleAuthors.value = viewport.authors
                                 val moving = viewport.scrolling && !viewport.automatic
                                 if (moving != foregroundScroll) {
                                     foregroundScroll = moving
@@ -859,7 +861,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         } else if (state.messages.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth().padding(AppSpacing.screen), contentAlignment = Alignment.Center) {
                             Text(stringResource(if (state.hasEarlier) R.string.spaces_no_recent_messages else R.string.spaces_no_messages),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else LazyColumn(Modifier.weight(1f).fillMaxWidth().layoutBounds(conversationBounds).then(
+                        } else LazyColumn(Modifier.weight(1f).fillMaxWidth().then(
                             if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE)
                                 SpacesScaleMeasurement.viewportModifier(list) else Modifier), state = list,
                             contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = 8.dp),
@@ -872,7 +874,6 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 val own = message.author == account.ownerKey
                                 val showBody = message.id == bodyToReveal
                                 MessageRow(message, canRestoreDraft, rowTextStyles,
-                                    viewportBounds = conversationBounds, list = list,
                                     bodyModifier = if (showBody) Modifier.bringIntoViewRequester(messageBody) else Modifier,
                                     restore = { account.restoreUnsentDraft(message.id) },
                                     reply = if (accepted && !inThread && (!message.deleted || message.replyCount > 0))
@@ -1323,7 +1324,8 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
     })
 }
 
-private data class ChannelViewport(val anchor: SpaceClient.ReadingAnchor?, val followLatest: Boolean, val automatic: Boolean, val scrolling: Boolean, val read: Long?)
+private data class ChannelViewport(val anchor: SpaceClient.ReadingAnchor?, val followLatest: Boolean, val automatic: Boolean,
+    val scrolling: Boolean, val read: Long?, val authors: Set<String>)
 private data class LatestBodyView(val id: String, val holding: Boolean)
 @Composable private fun RulesAcceptance(accepted: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(accepted, role = Role.Checkbox, onValueChange = onChange),
@@ -1358,23 +1360,11 @@ private fun EarlierSpaceMessages(onClick: () -> Unit, enabled: Boolean, modifier
     }
 }
 
-@Composable private fun ObserveVisibleMessageAuthor(author: String, visible: State<Boolean>) {
-    if (visible.value) {
+@Composable private fun ObserveVisibleConversationAuthors(authors: State<Set<String>>) {
+    // Prefetched rows show cached identities. Only the displayed viewport owns discovery.
+    for (author in authors.value) key(author) {
         ObserveRegisteredIdentity(author)
         ObserveProfileAvatar(author)
-    }
-}
-
-private class MessageAuthorPlacement {
-    val visible = mutableStateOf(false)
-    var awaitingPlacement = false
-}
-
-private fun LazyListState.isMessageVisible(messageId: String): Boolean = Snapshot.withoutReadObservation {
-    val layout = layoutInfo
-    layout.visibleItemsInfo.any { item ->
-        item.key == messageId && item.offset < layout.viewportEndOffset &&
-            item.offset + item.size > layout.viewportStartOffset
     }
 }
 
@@ -1404,15 +1394,11 @@ private class MessageRowTextStyles(val author: TextStyle, val time: TextStyle, p
     }
 }
 
-@Composable private fun MessageRow(message: SpaceClient.Message, canRestore: Boolean, textStyles: MessageRowTextStyles, viewportBounds: LayoutBoundsHolder,
-    list: LazyListState, bodyModifier: Modifier, restore: () -> Unit,
+@Composable private fun MessageRow(message: SpaceClient.Message, canRestore: Boolean, textStyles: MessageRowTextStyles,
+    bodyModifier: Modifier, restore: () -> Unit,
     reply: (() -> Unit)?, canEdit: Boolean, canRemove: Boolean, canReport: Boolean, canCopyLink: Boolean, canCancel: Boolean, openOverlay: (MessageOverlay) -> Unit,
     cancelChange: ((String, (Boolean) -> Unit) -> Unit)?, react: ((String) -> Unit)?, savingReaction: String?, working: Boolean) {
     val savedEdit = message.change?.takeIf { it.kind == SpaceClient.MessageChangeKind.EDIT }?.text
-    // Prefetched rows can render cached identity data. Only an actually
-    // placed row has its own discovery subscription.
-    val placement = remember(message.id, list, viewportBounds) { MessageAuthorPlacement() }
-    ObserveVisibleMessageAuthor(message.author, placement.visible)
     val name = registeredIdentity(message.author, observe = false).name
     val time = remember(message.createdAt) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(message.createdAt)) }
     val measuredBody = if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE) {
@@ -1426,21 +1412,7 @@ private class MessageRowTextStyles(val author: TextStyle, val time: TextStyle, p
         } else bodyModifier
     } else bodyModifier
     var changeCancelTooLate by remember(message.change?.operationId) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth()
-        .onPlaced {
-            if (placement.awaitingPlacement && list.isMessageVisible(message.id)) {
-                placement.awaitingPlacement = false
-                placement.visible.value = true
-            }
-        }
-        .onVisibilityChanged(minFractionVisible = 0f, viewportBounds = viewportBounds) { visibleInViewport ->
-            // A resized holder can report a cached row's old bounds again.
-            // Retry on placement if this report arrives before the row is placed.
-            val isPlacedInViewport = visibleInViewport && list.isMessageVisible(message.id)
-            placement.awaitingPlacement = visibleInViewport && !isPlacedInViewport
-            placement.visible.value = isPlacedInViewport
-        }
-        .testTag("spaces-message"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().testTag("spaces-message"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ProfileAvatar(message.author, Modifier.size(38.dp), observe = false, circular = true)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
