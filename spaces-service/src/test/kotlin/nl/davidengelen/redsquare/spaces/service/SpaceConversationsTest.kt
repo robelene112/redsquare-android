@@ -31,6 +31,8 @@ class SpaceConversationsTest {
         SpacesServiceStore(files.newFolder("interactive-send-service").toPath(), service, clock).use { remote ->
             SqliteClientFixture(files.newFile("interactive-send-author.sqlite").absolutePath).use { local ->
                 val requests = mutableListOf<String>()
+                val contentCursors = mutableListOf<Long>()
+                val receivedPositions = mutableMapOf<String, Long>()
                 val controlStarted = CompletableDeferred<Unit>()
                 val finishControl = CompletableDeferred<Unit>()
                 val firstPageStarted = CompletableDeferred<Unit>()
@@ -43,8 +45,10 @@ class SpaceConversationsTest {
                     val envelope = tx.envelope()
                     val body = SaitoEnvelope.decode(envelope).body
                     if (body.get("request")?.asString == "read") {
-                        val stream = body.getAsJsonObject("scope").get("stream").asString
+                        val scope = body.getAsJsonObject("scope")
+                        val stream = scope.get("stream").asString
                         requests.add(stream)
+                        if (stream == "content") contentCursors.add(scope.get("cursor").asLong)
                         if (stream == "control" && holdControl) {
                             holdControl = false
                             controlStarted.complete(Unit)
@@ -65,6 +69,7 @@ class SpaceConversationsTest {
                         assertEquals(service.publicKey, receipt.author)
                         assertEquals("content", receipt.body.get("stream").asString)
                         assertEquals(envelope, receipt.body.get("event").asString)
+                        receivedPositions[tx.id] = receipt.body.get("position").asLong
                         requests.add(tx.id)
                     }
                     response
@@ -73,6 +78,7 @@ class SpaceConversationsTest {
                 author.flush(space)
                 author.refresh(space)
                 requests.clear()
+                contentCursors.clear()
                 holdControl = true
                 holdFirstPage = true
                 val refresh = async {
@@ -89,6 +95,7 @@ class SpaceConversationsTest {
                 finishFirstPage.complete(Unit)
                 withTimeout(10_000) { refresh.await() }
                 assertEquals(listOf("control", original, "messages", later, "content"), requests.take(5))
+                assertEquals(listOf(receivedPositions.getValue(later) + 1), contentCursors)
                 val channel = author.community(space).channel
                 assertEquals(listOf(original, later).map { SpaceClient.MessageDeliveryAttempt(space, channel, null, it) }, attempts)
                 val timeline = author.timeline(space)

@@ -2800,14 +2800,15 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
         if (store.transaction { journal(space).snapshot.channels.getValue(target).visibility } != SpaceVisibility.PUBLIC)
             refreshKeys(space, target)
         beforeFollowingRead()
-        val latest = messagePage(space, target, thread = parent.id)
+        val latest = messagePage(space, target, thread = parent.id, beforeFollowingRead = beforeFollowingRead)
         val readingFrom = from ?: threadReadingAnchor(space, parent, target)?.windowFrom
         if (readingFrom != null && readingFrom < latest.start) {
             var cursor: Long = readingFrom
             var remaining = 50
             while (remaining > 0) {
                 beforeFollowingRead()
-                val observed = messagePage(space, target, cursor, before = false, limit = remaining, thread = parent.id)
+                val observed = messagePage(space, target, cursor, before = false, limit = remaining, thread = parent.id,
+                    beforeFollowingRead = beforeFollowingRead)
                 remaining -= observed.count
                 if (!observed.more || observed.count == 0) break
                 require(observed.next > cursor)
@@ -3167,7 +3168,8 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
     /** Read pin targets independently of the current conversation window. */
     suspend fun refreshPins(space: String, channel: String? = null) = refreshPinPage(space, channel, 2)
 
-    private suspend fun refreshPinPage(space: String, channel: String?, remainingPages: Int) {
+    private suspend fun refreshPinPage(space: String, channel: String?, remainingPages: Int,
+        beforeFollowingRead: suspend () -> Unit = {}) {
         require(remainingPages in 0..2)
         val target = store.transaction { owned(); channel ?: selectedChannel(state(space)) }
         val before = store.transaction { ensurePinProjection(space, target); channelState(space, target).deepCopy() }
@@ -3229,7 +3231,10 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
             }
             current.addProperty("pins_loaded", true); putChannelState(space, target, current)
         }
-        if (more && remainingPages > 0) refreshPinPage(space, target, remainingPages - 1)
+        if (more && remainingPages > 0) {
+            beforeFollowingRead()
+            refreshPinPage(space, target, remainingPages - 1, beforeFollowingRead)
+        }
     }
 
     /** Cancellation and the durable transmission marker share the same store transaction.
@@ -3456,7 +3461,8 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
     }
 
     private data class MessagePage(val start: Long, val end: Long, val next: Long, val count: Int, val more: Boolean)
-    private suspend fun messagePage(space: String, channel: String, cursor: Long = Long.MAX_VALUE, before: Boolean = true, limit: Int = 50, thread: String? = null, reactionRounds: Int = 2, exactArticle: String? = null, exactReport: SpaceMessageReport? = null, exactDestination: SpaceDestination? = null): MessagePage {
+    private suspend fun messagePage(space: String, channel: String, cursor: Long = Long.MAX_VALUE, before: Boolean = true, limit: Int = 50, thread: String? = null, reactionRounds: Int = 2, exactArticle: String? = null, exactReport: SpaceMessageReport? = null, exactDestination: SpaceDestination? = null,
+        beforeFollowingRead: suspend () -> Unit = {}): MessagePage {
         require(limit in 1..50)
         require(listOf(exactArticle, exactReport, exactDestination).count { it != null } <= 1)
         require(exactArticle == null || thread == null)
@@ -3603,8 +3609,11 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
             }
             putConversationState(space, channel, thread, current)
         }
-        if (reactionRounds > 0 && reactionSummaries.values.any { !it.third })
-            return messagePage(space, channel, cursor, before, limit, thread, reactionRounds - 1)
+        if (reactionRounds > 0 && reactionSummaries.values.any { !it.third }) {
+            beforeFollowingRead()
+            return messagePage(space, channel, cursor, before, limit, thread, reactionRounds - 1,
+                beforeFollowingRead = beforeFollowingRead)
+        }
         return MessagePage(start, end, result.number("next_cursor"), positions.size, more)
     }
 
@@ -3720,14 +3729,15 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
             // A write can queue while the previous drain projects its receipt.
             // Give it a turn before starting another authenticated page.
             beforeFollowingRead()
-            val page = messagePage(space, targetChannel)
+            val page = messagePage(space, targetChannel, beforeFollowingRead = beforeFollowingRead)
             val readingFrom = from ?: readingAnchor(space, targetChannel)?.windowFrom
             if (readingFrom != null && readingFrom < page.start) {
                 var cursor: Long = readingFrom
                 var remaining = 50
                 while (remaining > 0) {
                     beforeFollowingRead()
-                    val observed = messagePage(space, targetChannel, cursor, before = false, limit = remaining)
+                    val observed = messagePage(space, targetChannel, cursor, before = false, limit = remaining,
+                        beforeFollowingRead = beforeFollowingRead)
                     remaining -= observed.count
                     if (!observed.more || observed.count == 0) break
                     require(observed.next > cursor)
@@ -3750,7 +3760,7 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
             }
             if (supportsMessagePins && !archiveOnly) {
                 beforeFollowingRead()
-                refreshPins(space, targetChannel)
+                refreshPinPage(space, targetChannel, 2, beforeFollowingRead)
             }
             return
         }
