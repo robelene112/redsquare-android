@@ -691,7 +691,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 firstVisibleItemScrollOffset = if (anchorIndex >= 0) state.anchor?.offset?.coerceAtLeast(0) ?: 0 else 0,
                             )
                         }
-                        val visibleAuthors = remember(list) { mutableStateOf<Set<String>>(emptySet()) }
+                        val visibleAuthors = remember(list) { mutableStateOf<Map<String, String>>(emptyMap()) }
                         ObserveVisibleConversationAuthors(visibleAuthors)
                         var initialPage by remember { mutableStateOf(true) }
                         var latestBodyView by remember { mutableStateOf<LatestBodyView?>(null) }
@@ -729,15 +729,18 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 // The saved offset belongs to firstVisibleItemIndex, so pair its actual key.
                                 var first: SpaceClient.Message? = null
                                 var read: Long? = null
-                                val authors = mutableSetOf<String>()
+                                val authors = mutableMapOf<String, String>()
                                 val messages = latestMessages
                                 val layout = list.layoutInfo
+                                val viewport = layout.viewportSize
+                                val visibleArea = viewport.width > 0 && viewport.height > 0
                                 for (item in layout.visibleItemsInfo) {
                                     val message = messages[item.key as? String] ?: continue
                                     if (item.index == firstIndex) first = message
                                     message.position?.let { position -> read = maxOf(read ?: position, position) }
-                                    if (item.offset < layout.viewportEndOffset && item.offset + item.size > layout.viewportStartOffset)
-                                        authors.add(message.author)
+                                    if (visibleArea && item.offset < layout.viewportEndOffset &&
+                                        item.offset + item.size > layout.viewportStartOffset)
+                                        authors[message.id] = message.author
                                 }
                                 val anchor = first?.let { message ->
                                     val position = message.position ?: return@let null
@@ -1325,7 +1328,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
 }
 
 private data class ChannelViewport(val anchor: SpaceClient.ReadingAnchor?, val followLatest: Boolean, val automatic: Boolean,
-    val scrolling: Boolean, val read: Long?, val authors: Set<String>)
+    val scrolling: Boolean, val read: Long?, val authors: Map<String, String>)
 private data class LatestBodyView(val id: String, val holding: Boolean)
 @Composable private fun RulesAcceptance(accepted: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(accepted, role = Role.Checkbox, onValueChange = onChange),
@@ -1360,9 +1363,9 @@ private fun EarlierSpaceMessages(onClick: () -> Unit, enabled: Boolean, modifier
     }
 }
 
-@Composable private fun ObserveVisibleConversationAuthors(authors: State<Set<String>>) {
-    // Prefetched rows show cached identities. Only the displayed viewport owns discovery.
-    for (author in authors.value) key(author) {
+@Composable private fun ObserveVisibleConversationAuthors(authors: State<Map<String, String>>) {
+    // Keep an observation for each visible message so a newly visible row can retry a failed proof save.
+    for ((message, author) in authors.value) key(message) {
         ObserveRegisteredIdentity(author)
         ObserveProfileAvatar(author)
     }
