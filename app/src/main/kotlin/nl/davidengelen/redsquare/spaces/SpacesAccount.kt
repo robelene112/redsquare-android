@@ -1621,7 +1621,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         localAccess.withLock {
             val current = client ?: return@withLock
             val revision = current.readScopeRevision(target.space)
-            fun applies(view: State): Boolean = view.target() == target && view.followingLatest && !view.hasLater &&
+            fun applies(view: State): Boolean = view.target() == target && view.followingLatest && windowFrom(target) == null && !view.hasLater &&
                 !view.loadingChannel && !view.projectingDestination && !view.exactDestination && !view.destinationReadDenied &&
                 view.presentedAccessRevision == revision && current.readScopeRevision(target.space) == revision &&
                 view.messages.lastOrNull()?.let { it.id == delivery.message && it.pending } == true

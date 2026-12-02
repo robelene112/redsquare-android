@@ -227,6 +227,10 @@ class SpaceConversationsTest {
                     assertEquals(latest, confirmation.replacingPendingTail(displayed))
                     val missingPeerPosition = displayed.toMutableList().apply { removeAt(lastIndex - 1) }
                     assertNull(confirmation.replacingPendingTail(missingPeerPosition))
+                    val unsettledPredecessor = displayed.toMutableList().apply {
+                        this[0] = first().copy(position = null, rejected = true)
+                    }
+                    assertNull(confirmation.replacingPendingTail(unsettledPredecessor))
                 }
             }
         }

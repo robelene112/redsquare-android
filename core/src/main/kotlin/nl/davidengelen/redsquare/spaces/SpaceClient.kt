@@ -3802,7 +3802,10 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
         fun replacingPendingTail(displayed: List<Message>): List<Message>? {
             if (displayed.lastOrNull()?.let { it.id == message.id && it.pending } != true) return null
             val before = positions.dropLast(1)
-            val retained = displayed.dropLast(1).takeLast(before.size)
+            val preceding = displayed.dropLast(1)
+            val discarded = preceding.size - before.size
+            if (discarded < 0 || preceding.take(discarded).any { (it.position ?: Long.MAX_VALUE) >= window.from }) return null
+            val retained = preceding.drop(discarded)
             if (retained.map { it.position } != before) return null
             return retained + message
         }
@@ -3813,6 +3816,8 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
         owned()
         val (space, channel, thread, id) = delivery
         if (conversationState(space, channel, thread).get("message_history")?.asBoolean != true) return@transaction null
+        if (page(messageIndex(space, channel, "pending", thread), limit = 1).isNotEmpty() ||
+            page(messageIndex(space, channel, "rejected", thread), limit = 1).isNotEmpty()) return@transaction null
         val parent = thread?.let { message(space, it, channel) ?: return@transaction null }
         val window = conversationHistoryWindow(space, null, channel, parent)
         if (!window.loaded || window.hasLater) return@transaction null
