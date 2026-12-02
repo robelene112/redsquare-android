@@ -1,9 +1,16 @@
 package nl.davidengelen.redsquare.spaces
 
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.text.format.DateFormat as AndroidDateFormat
 import nl.davidengelen.redsquare.ui.InlineStatus
 import nl.davidengelen.redsquare.ui.StatusTone
 import androidx.activity.compose.BackHandler
@@ -79,6 +86,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -717,6 +728,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         val keyboardBottom = WindowInsets.ime.getBottom(LocalDensity.current)
                         val viewportSize by remember(list) { derivedStateOf { list.layoutInfo.viewportSize } }
                         val messageBody = remember { BringIntoViewRequester() }
+                        val messageTimeFormat = rememberMessageTimeFormat()
                         LaunchedEffect(list, account, target) {
                             var userScrolling = false
                             var foregroundScroll = false
@@ -859,6 +871,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 val showBody = message.id == (requestedBody ?: automaticBody)
                                 MessageRow(message, state.draft.isEmpty() && !state.working,
                                     viewportBounds = conversationBounds, list = list,
+                                    timeFormat = messageTimeFormat,
                                     bodyModifier = if (showBody) Modifier.bringIntoViewRequester(messageBody) else Modifier,
                                     restore = { account.restoreUnsentDraft(message.id) },
                                     reply = if (accepted && threadParent == null && (!message.deleted || message.replyCount > 0))
@@ -1344,6 +1357,35 @@ private fun EarlierSpaceMessages(onClick: () -> Unit, enabled: Boolean, modifier
     }
 }
 
+/** Share the formatter for one conversation and follow the device's clock settings. */
+@Composable
+private fun rememberMessageTimeFormat(): DateFormat {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var format by remember(context, configuration) { mutableStateOf(AndroidDateFormat.getTimeFormat(context)) }
+    DisposableEffect(context, configuration, lifecycle) {
+        fun refresh() { format = AndroidDateFormat.getTimeFormat(context) }
+        val preferences = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { refresh() }
+        }
+        val timeZone = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) { refresh() }
+        }
+        val resume = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refresh() }
+        ContextCompat.registerReceiver(context, timeZone, IntentFilter(Intent.ACTION_TIMEZONE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED)
+        context.contentResolver.registerContentObserver(Settings.System.getUriFor(Settings.System.TIME_12_24), false, preferences)
+        lifecycle.addObserver(resume)
+        onDispose {
+            lifecycle.removeObserver(resume)
+            context.contentResolver.unregisterContentObserver(preferences)
+            context.unregisterReceiver(timeZone)
+        }
+    }
+    return format
+}
+
 @Composable private fun ObserveVisibleMessageAuthor(author: String, visible: State<Boolean>) {
     if (visible.value) {
         ObserveRegisteredIdentity(author)
@@ -1365,7 +1407,7 @@ private fun LazyListState.isMessageVisible(messageId: String): Boolean = Snapsho
 }
 
 @Composable private fun MessageRow(message: SpaceClient.Message, canRestore: Boolean, viewportBounds: LayoutBoundsHolder,
-    list: LazyListState, bodyModifier: Modifier, restore: () -> Unit,
+    list: LazyListState, timeFormat: DateFormat, bodyModifier: Modifier, restore: () -> Unit,
     reply: (() -> Unit)?, canEdit: Boolean, canRemove: Boolean, canReport: Boolean, canCopyLink: Boolean, canCancel: Boolean, openOverlay: (MessageOverlay) -> Unit,
     cancelChange: ((String, (Boolean) -> Unit) -> Unit)?, react: ((String) -> Unit)?, savingReaction: String?, working: Boolean) {
     val savedEdit = message.change?.takeIf { it.kind == SpaceClient.MessageChangeKind.EDIT }?.text
@@ -1374,7 +1416,7 @@ private fun LazyListState.isMessageVisible(messageId: String): Boolean = Snapsho
     val placement = remember(message.id, list, viewportBounds) { MessageAuthorPlacement() }
     ObserveVisibleMessageAuthor(message.author, placement.visible)
     val name = registeredIdentity(message.author, observe = false).name
-    val time = remember(message.createdAt) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(message.createdAt)) }
+    val time = remember(message.createdAt, timeFormat) { timeFormat.format(Date(message.createdAt)) }
     val measuredBody = if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE) {
         val anchor = remember(message.id, message.text) { SpacesScaleMeasurement.anchorRow(message.id, message.text) }
         if (anchor != null) {
