@@ -631,7 +631,8 @@ class SpacesCatchUpJourneyTest {
                     checked.addProperty("compactBetaReviewPage", PUBLIC_BETA_REVIEW_PAGE)
                     if (viewportId == "V01") {
                         val switchApps = context.getString(R.string.switch_app, context.getString(R.string.spaces_title))
-                        val height = ui.onNodeWithContentDescription(switchApps).getUnclippedBoundsInRoot().height
+                        val bounds = ui.onNodeWithContentDescription(switchApps).getUnclippedBoundsInRoot()
+                        val height = bounds.bottom - bounds.top
                         assertTrue("The narrow module selector fits a single line: $height", height <= 64.dp)
                     }
                 }
