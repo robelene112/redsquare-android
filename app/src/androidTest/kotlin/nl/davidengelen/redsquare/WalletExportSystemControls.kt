@@ -25,14 +25,48 @@ internal fun waitForSystemPin(device: UiDevice) {
 }
 
 internal fun cancelRealSystemAuthentication(device: UiDevice, appPackage: String) {
-    // Back can first dismiss the system keyboard or another credential layer.
-    // Stop as soon as the app returns; never send Back into the app itself.
+    val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
     val deadline = SystemClock.uptimeMillis() + 10_000
-    while (device.currentPackageName != appPackage && SystemClock.uptimeMillis() < deadline) {
-        device.pressBack()
+    var systemCancelSent = false
+    while (SystemClock.uptimeMillis() < deadline) {
+        val root = automation.rootInActiveWindow
+        when (root?.packageName?.toString()) {
+            appPackage -> return
+            "com.android.systemui" -> if (!systemCancelSent) {
+                // This window may disappear when the owning Activity is recreated.
+                // An accessibility action belongs to that window even if focus moves.
+                systemCancelSent = root?.let(::systemCredentialCancel)
+                    ?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+            }
+            "com.android.settings" -> if (root?.findAccessibilityNodeInfosByViewId("com.android.settings:id/password_entry")
+                    ?.any { it.isVisibleToUser } == true) {
+                // The legacy separate Settings Activity has no Cancel control. Back
+                // dismisses its IME first when it is covering the credential page.
+                device.pressBack()
+            }
+        }
         SystemClock.sleep(100)
     }
-    check(device.currentPackageName == appPackage)
+    check(device.currentPackageName == appPackage) { "Android's credential window did not return to $appPackage" }
+}
+
+private fun systemCredentialCancel(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    var remaining = 512
+    fun find(node: AccessibilityNodeInfo, inCredentialView: Boolean): AccessibilityNodeInfo? {
+        if (remaining-- <= 0 || !node.isVisibleToUser) return null
+        val inside = inCredentialView || node.viewIdResourceName == "com.android.systemui:id/compose_credential_view"
+        if (inside && node.contentDescription?.toString() == "Cancel") {
+            val button = if (node.isClickable) node else node.parent
+            if (button?.isClickable == true && button.isEnabled && button.isVisibleToUser &&
+                button.packageName?.toString() == "com.android.systemui") return button
+        }
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            find(child, inside)?.let { return it }
+        }
+        return null
+    }
+    return find(root, false)
 }
 
 internal fun chooseTestBackup(device: UiDevice, name: String) {
