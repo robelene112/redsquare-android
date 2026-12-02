@@ -3983,8 +3983,8 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
 
     data class ReadingAnchor(val messageId: String, val position: Long, val offset: Int, val windowFrom: Long) {
         init {
-            require(messageId.matches(Regex("[0-9a-f]{128}")) && position >= 0 && windowFrom >= 0 &&
-                windowFrom <= position)
+            val validMessageId = messageId.length == 128 && messageId.all { it in '0'..'9' || it in 'a'..'f' }
+            require(validMessageId && position >= 0 && windowFrom >= 0 && windowFrom <= position)
         }
     }
     fun readingAnchor(space: String, channel: String? = null): ReadingAnchor? = store.transaction {
