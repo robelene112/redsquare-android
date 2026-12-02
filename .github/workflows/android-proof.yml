@@ -137,9 +137,10 @@ jobs:
       SPACES_CATEGORY_MANAGEMENT: ${{ inputs.spaces_category_management && 'true' || 'false' }}
       SPACES_PRIVATE_MANAGEMENT: ${{ inputs.spaces_private_management && 'true' || 'false' }}
       SPACES_PRIVATE_MANAGEMENT_CASE: ${{ inputs.spaces_private_management_case || 'process' }}
-    # Allow the expanded complete catalog plus SDK/tool provisioning to finish.
-    # Individual native, host-process and UI deadlines remain in emulator-check.
-    timeout-minutes: ${{ (inputs.scope == 'full' || startsWith(inputs.scope, 'full-') || inputs.spaces_scale_full) && 120 || 60 }}
+    # The complete Chat partition can still be progressing when SDK provisioning
+    # and source compilation consume part of the outer GitHub job window.
+    # Native, host-process and UI deadlines remain in emulator-check.
+    timeout-minutes: ${{ matrix.partition == 'chat' && (inputs.scope == 'full-android10' || inputs.scope == 'full-android17') && 150 || (inputs.scope == 'full' || startsWith(inputs.scope, 'full-') || inputs.spaces_scale_full) && 120 || 60 }}
     steps:
       - name: Qualify paired Spaces diagnostics
         if: startsWith(inputs.source_ref, 'paired:')
@@ -333,6 +334,27 @@ jobs:
           echo 'SDK preparation: report Java and emulator'
           java -version
           "$ANDROID_HOME/emulator/emulator" -version
+      - name: Use the official Maven Central mirror on this retry runner
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat >"$HOME/.gradle/init.d/redsquare-maven-central.init.gradle" <<'GRADLE'
+          def redirectCentral = { repositories ->
+              repositories.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).all { repository ->
+                  if (repository.url?.host == 'repo.maven.apache.org') {
+                      repository.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+                  }
+              }
+          }
+          settingsEvaluated { settings ->
+              redirectCentral(settings.pluginManagement.repositories)
+              redirectCentral(settings.dependencyResolutionManagement.repositories)
+          }
+          gradle.beforeProject { project ->
+              redirectCentral(project.buildscript.repositories)
+              redirectCentral(project.repositories)
+          }
+          GRADLE
+          printf '%s\n' 'https://maven-central.storage-download.googleapis.com/maven2/' > .scratch/proof-maven-central.txt
       - name: Build and verify native sources
         id: build
         env:
@@ -382,7 +404,10 @@ jobs:
           key: talkback-x86_64-229212f-${{ hashFiles('scripts/ci-talkback-setup') }}
       - name: Build or verify pinned TalkBack tool
         if: (startsWith(inputs.scope, 'wallet-talkback') || startsWith(inputs.scope, 'status-talkback') || startsWith(inputs.scope, 'spaces-journey-talkback') || startsWith(inputs.scope, 'policies') || startsWith(inputs.scope, 'publisher-routes') || (startsWith(inputs.scope, 'full') && (matrix.partition == 'chat' || matrix.partition == 'wallet' || matrix.partition == 'all')))
-        run: scripts/ci-talkback-setup
+        run: |
+          install -Dm644 "$HOME/.gradle/init.d/redsquare-maven-central.init.gradle" \
+            .scratch/talkback-tool/gradle-home/init.d/redsquare-maven-central.init.gradle
+          scripts/ci-talkback-setup
       - name: Retain pinned TalkBack tool
         if: (startsWith(inputs.scope, 'wallet-talkback') || startsWith(inputs.scope, 'status-talkback') || startsWith(inputs.scope, 'spaces-journey-talkback') || startsWith(inputs.scope, 'policies') || startsWith(inputs.scope, 'publisher-routes') || (startsWith(inputs.scope, 'full') && (matrix.partition == 'chat' || matrix.partition == 'wallet' || matrix.partition == 'all'))) && steps.talkback-tool.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
@@ -450,6 +475,7 @@ jobs:
             .scratch/proof-private-management.txt
             .scratch/proof-private-management-case.txt
             .scratch/proof-runner.txt
+            .scratch/proof-maven-central.txt
             .scratch/device-evidence/
             core/build/reports/tests/
             core/build/test-results/test/
