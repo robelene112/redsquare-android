@@ -76,7 +76,7 @@ class ConversationHeaderMotionTest {
                                         SystemClock.sleep(200)
                                         retainText("loading", requireNotNull(device.findObject(By.text("Loading replies"))).visibleBounds)
                                         pending.countDown()
-                                        retainText("success", settledStatusBounds("Conversation updated."))
+                                        retainText("success", settledStatusBounds(device, "Conversation updated."))
                                     }
                                 }
                                 check(device.hasObject(By.text("Conversation")))
@@ -121,22 +121,31 @@ class ConversationHeaderMotionTest {
         }
     }
 
-    private fun settledStatusBounds(label: String): Rect {
-        val arrivalDeadline = SystemClock.elapsedRealtime() + 5_000
-        val settleMillis = 200L
-        var firstVisibleAt: Long? = null
-        while (true) {
+    private fun settledStatusBounds(device: UiDevice, label: String): Rect {
+        val deadline = SystemClock.elapsedRealtime() + 5_000
+        val display = Rect(0, 0, device.displayWidth, device.displayHeight)
+        val packageName = InstrumentationRegistry.getInstrumentation().targetContext.packageName
+        fun freshBounds(): Rect? {
             // Read a fresh native snapshot without retaining a UiObject2 across status animation.
-            val bounds = nativeWindowNodes().firstOrNull { it.isVisibleToUser && it.text?.toString() == label }
-                ?.let { node -> Rect().also(node::getBoundsInScreen) }?.takeUnless { it.isEmpty }
+            val nodes = nativeWindowNodes()
+            val root = nodes.firstOrNull() ?: return null
+            if (root.packageName?.toString() != packageName) return null
+            val window = Rect().also(root::getBoundsInScreen)
+            return nodes.firstOrNull { it.packageName?.toString() == packageName && it.isVisibleToUser && it.text?.toString() == label }
+                ?.let { node -> Rect().also(node::getBoundsInScreen) }
+                ?.takeIf { !it.isEmpty && display.contains(it) && window.contains(it) }
+        }
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val arrived = freshBounds() != null
             val observedAt = SystemClock.elapsedRealtime()
-            if (bounds != null && firstVisibleAt == null && observedAt < arrivalDeadline) firstVisibleAt = observedAt
-            val first = firstVisibleAt
-            val deadline = if (first == null) arrivalDeadline else arrivalDeadline + settleMillis
-            if (bounds != null && first != null && observedAt >= first + settleMillis && observedAt < deadline) return bounds
-            check(observedAt < deadline) { "Expected visible conversation status $label within its original timing window" }
+            if (observedAt >= deadline) break
+            if (arrived) {
+                SystemClock.sleep(200)
+                return checkNotNull(freshBounds()) { "Expected settled conversation status $label" }
+            }
             SystemClock.sleep(minOf(30, deadline - observedAt))
         }
+        error("Expected visible conversation status $label within five seconds")
     }
 
     private fun matchesText(template: Bitmap, image: Bitmap, region: Rect): Boolean {
