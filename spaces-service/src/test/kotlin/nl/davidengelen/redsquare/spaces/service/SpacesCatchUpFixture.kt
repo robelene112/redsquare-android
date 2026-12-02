@@ -73,13 +73,11 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
         check(compactReading == null)
         val community = other.create(SpaceProfile("Compact reading proof", visibility = SpaceVisibility.PUBLIC))
         other.flush(community)
-        other.refresh(community)
-        val destination = other.channels(community).single().id
+        val destination = other.selectedChannelId(community)
         for (member in listOf(sender, second)) {
             member.openPublic(community)
             member.joinPublic(community)
             member.flush(community)
-            member.refresh(community, channel = destination)
         }
         repeat(5) { second.send(community, "Earlier compact proof ${it + 1}", destination) }
         second.send(community, "An initial compact message", destination)
