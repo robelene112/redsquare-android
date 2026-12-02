@@ -1,5 +1,7 @@
 package nl.davidengelen.redsquare
 
+import android.database.sqlite.SQLiteConstraintException
+import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import android.os.Looper
 import android.system.Os
@@ -49,6 +51,23 @@ class SpaceMlsRuntimeTest {
                 put("draft", "before".toByteArray())
                 put("anchor", "before-anchor".toByteArray())
             }
+            val database = files.first()
+            fun changeFailureTrigger(sql: String) = AndroidSpaceClientStore.withDatabaseMaintenance(database) {
+                SQLiteDatabase.openDatabase(database.path, null,
+                    SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING).use { it.execSQL(sql) }
+            }
+            changeFailureTrigger("CREATE TRIGGER reject_owned_draft BEFORE INSERT ON entries " +
+                "WHEN NEW.key='draft' BEGIN SELECT RAISE(ABORT,'Owned draft storage failure'); END")
+            try {
+                writerStore.transaction {
+                    assertThrows(SQLiteConstraintException::class.java) { put("draft", "rejected".toByteArray()) }
+                    // Commands can handle one failed write and still commit their other work.
+                    put("handled", "saved".toByteArray())
+                }
+                val rows = readerStore.transaction { getAll(listOf("draft", "handled")) }
+                assertArrayEquals("A handled insert failure must keep the previous draft", "before".toByteArray(), rows["draft"])
+                assertArrayEquals("Other committed writes must still survive", "saved".toByteArray(), rows["handled"])
+            } finally { changeFailureTrigger("DROP TRIGGER reject_owned_draft") }
             supervisorScope {
                 val entered = CountDownLatch(1)
                 val release = CountDownLatch(1)
@@ -89,6 +108,7 @@ class SpaceMlsRuntimeTest {
             addProperty("package", context.packageName); addProperty("sdk", Build.VERSION.SDK_INT)
             addProperty("pid", android.os.Process.myPid()); addProperty("appApkSha256", apkHash(File(context.applicationInfo.sourceDir)))
             addProperty("readerBlockedUntilCommit", true); addProperty("committedRow", "after")
+            addProperty("handledInsertFailureKeptPriorDraft", true)
             addProperty("retiredStoreCannotReopen", true); addProperty("replacementRemainsUsable", true); addProperty("ownedCleanupComplete", true)
         }.toString())
     }
