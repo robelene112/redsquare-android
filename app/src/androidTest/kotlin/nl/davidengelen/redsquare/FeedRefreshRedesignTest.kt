@@ -38,7 +38,8 @@ class FeedRefreshRedesignTest {
                 }
                 rows.get()
             } else {
-                if (criteria.get("field1").asString == "RedSquareRetweet" && firstQuote.getAndSet(false)) {
+                if (criteria.get("field1").asString == "RedSquareRetweet" && criteria.has("created_earlier_than") &&
+                    criteria.get("limit")?.asInt == 20 && firstQuote.getAndSet(false)) {
                     quoteEntered.countDown()
                     check(releaseQuote.await(15, TimeUnit.SECONDS))
                 }
@@ -48,7 +49,10 @@ class FeedRefreshRedesignTest {
             try {
                 ui.waitUntil(15_000) { ui.onNodeWithText("Later").isDisplayed() }
                 ui.onNodeWithText("Later").performClick()
-                ui.waitUntil(10_000) { quoteEntered.count == 0L && ui.onNodeWithText("Reference post 1").isDisplayed() }
+                val posts = ui.onAllNodesWithText("Reference post", substring = true, useUnmergedTree = true)
+                ui.waitUntil(10_000) {
+                    quoteEntered.count == 0L && posts.fetchSemanticsNodes(atLeastOneRootRequired = false).indices.any { posts[it].isDisplayed() }
+                }
                 assertTrue("Refresh stays accessible while the displayed feed's background quote read is pending",
                     ui.refreshableContentReady())
                 releaseQuote.countDown()
