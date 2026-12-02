@@ -74,6 +74,15 @@ class SpaceMessageThreadsTest {
                 writer.saveThreadDraft(space, parent, "Newer writing after the tap", channel)
                 writer.sendFromComposer(space, channel, "An older snapshot from the composer", parent, consumeDisplayedDraft = false)
                 assertEquals("Newer writing after the tap", writer.threadDraft(space, parent, channel))
+
+                val repeatedText = "Words entered again after tapping Send"
+                writer.saveThreadDraft(space, parent, repeatedText, channel)
+                writer.sendFromComposer(space, channel, repeatedText, parent, consumeDisplayedDraft = false)
+                SqliteClientFixture(path).use { reopened ->
+                    assertEquals(repeatedText, client(reopened).threadDraft(space, parent, channel))
+                }
+                writer.reply(space, parent, repeatedText, channel)
+                assertEquals("", writer.threadDraft(space, parent, channel))
             }
         }
     }

@@ -2635,9 +2635,13 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
 
     /** Queue the visible composer text and consume its superseded local draft in the same commit. */
     fun sendFromComposer(space: String, channel: String, text: String, parent: Message?,
-        consumeDisplayedDraft: Boolean): String =
-        if (parent == null) publishRoot(space, text, channel, "message", consumeDisplayedDraft = consumeDisplayedDraft)
-        else publishReply(space, parent, text, channel, consumeDisplayedDraft)
+        consumeDisplayedDraft: Boolean): String {
+        val draft = if (consumeDisplayedDraft) DraftConsumption.COMPOSER else DraftConsumption.PRESERVE
+        return if (parent == null) publishRoot(space, text, channel, "message", draft = draft)
+        else publishReply(space, parent, text, channel, draft)
+    }
+
+    private enum class DraftConsumption { MATCHING_TEXT, COMPOSER, PRESERVE }
 
     fun publishArticle(space: String, article: SpaceArticleContent.Original, channel: String? = null,
         reviewedDraft: SpaceArticleDraft? = null): String {
@@ -2659,7 +2663,7 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
 
     private fun publishRoot(space: String, text: String, channel: String?, contentKind: String,
         reviewedDraft: SpaceArticleDraft? = null, fileStage: SpaceFileStage? = null,
-        retryRejectedFile: Boolean = false, consumeDisplayedDraft: Boolean = false): String = store.transaction {
+        retryRejectedFile: Boolean = false, draft: DraftConsumption = DraftConsumption.MATCHING_TEXT): String = store.transaction {
         owned()
         val state = state(space)
         require(state.get("joined").asBoolean && !state.has("control_pending") && !state.has("required_control")) { "Community admission or key change is not confirmed" }
@@ -2709,13 +2713,17 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
         if (contentKind == "article") {
             if (reviewedDraft != null) consumeArticleDraft(space, scope.channelId, null, reviewedDraft)
         } else {
-            consumeMessageDraft(draftKey(space, scope.channelId), text, consumeDisplayedDraft)
+            consumeMessageDraft(draftKey(space, scope.channelId), text, draft)
         }
         original.id
     }
 
-    private fun SpaceClientStore.Transaction.consumeMessageDraft(key: String, text: String, displayed: Boolean) {
-        if (displayed || get(key)?.toString(Charsets.UTF_8) == text) remove(key)
+    private fun SpaceClientStore.Transaction.consumeMessageDraft(key: String, text: String, draft: DraftConsumption) {
+        when (draft) {
+            DraftConsumption.COMPOSER -> remove(key)
+            DraftConsumption.MATCHING_TEXT -> if (get(key)?.toString(Charsets.UTF_8) == text) remove(key)
+            DraftConsumption.PRESERVE -> Unit
+        }
     }
 
     private fun articleDraftKey(space: String, channel: String, article: String?): String {
@@ -2789,10 +2797,10 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
         acceptedMessage(space, channel, parent).also { require(it.body.text("content_kind") == "message") }
 
     fun reply(space: String, parent: Message, text: String, channel: String? = null): String =
-        publishReply(space, parent, text, channel, consumeDisplayedDraft = false)
+        publishReply(space, parent, text, channel, DraftConsumption.MATCHING_TEXT)
 
     private fun publishReply(space: String, parent: Message, text: String, channel: String?,
-        consumeDisplayedDraft: Boolean): String = store.transaction {
+        draft: DraftConsumption): String = store.transaction {
         owned()
         val state = state(space); val target = channel ?: selectedChannel(state)
         require(communityFromStore(space, target).canReply) { "Writing is not currently available" }
@@ -2813,7 +2821,7 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
             keys.publishThreadReply(wallet, id(), control, text, clock.millis(), root.id, requireNotNull(parent.position))
         }
         queue(space, state, reply)
-        consumeMessageDraft(threadDraftKey(space, target, root.id), text, consumeDisplayedDraft)
+        consumeMessageDraft(threadDraftKey(space, target, root.id), text, draft)
         reply.id
     }
 

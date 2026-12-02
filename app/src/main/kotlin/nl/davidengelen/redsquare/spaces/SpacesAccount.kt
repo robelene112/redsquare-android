@@ -161,6 +161,8 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
     }
     val ownerKey: String get() = wallet.publicKey
     val avatarImages = SpaceAvatarImages(wallet.publicKey, backend)
+    private val draftChanges = Any()
+    private data class MessageDraft(val target: Target, val text: String, val revision: Long)
     private val draftVersions = ConcurrentHashMap<Target, AtomicLong>()
     private val dirtyDrafts = ConcurrentHashMap<Target, String>()
     private val dirtyArticleDrafts = ConcurrentHashMap<ArticleDraftTarget, SpaceArticleDraft>()
@@ -764,7 +766,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
     }
     fun editDraft(space: String, channel: String, text: String, thread: String? = null) {
         val target = Target(space, channel, thread)
-        val version = synchronized(navigationChanges) {
+        val version = synchronized(draftChanges) {
             if (closed.get() || navigationSaving.get()) return
             dirtyDrafts[target] = text
             val edited = draftVersions.getOrPut(target) { AtomicLong() }.incrementAndGet()
@@ -775,7 +777,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
             try { localAccess.withLock {
                 if (draftVersions[target]?.get() == version) {
                     requireNotNull(client).saveDraft(target, text)
-                    synchronized(navigationChanges) {
+                    synchronized(draftChanges) {
                         if (draftVersions[target]?.get() == version) dirtyDrafts.remove(target, text)
                     }
                 }
@@ -784,7 +786,16 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
             catch (_: Exception) { mutable.update { if (it.target() == target) it.copy(problem = Problem.SAVE) else it } }
         }
     }
-    fun send() = queueSend()
+    fun send() {
+        val draft = synchronized(draftChanges) { mutable.value.composerDraft() } ?: return
+        queueSend(draft)
+    }
+
+    private fun State.composerDraft(): MessageDraft? {
+        val target = target() ?: return null
+        if (draft.isBlank()) return null
+        return MessageDraft(target, draft, draftVersions.getOrPut(target) { AtomicLong() }.get())
+    }
 
     internal data class FileLibrary(
         val supported: Boolean,
@@ -1186,34 +1197,34 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
             if (link.backend == backend) endpoint else link.backend.peerUrl, requireNotNull(link.author), requireNotNull(link.signature))
 
     fun sendProtected(space: String, beforePublishing: suspend () -> Boolean) {
-        val before = mutable.value
-        val matches = before.selected == space && before.current?.protectedChat != null
-        trace("protected-send clicked matches=$matches hasDraft=${before.draft.isNotBlank()} working=${before.working}")
-        if (!matches || before.draft.isBlank() || before.working) return
-        val version = selection.get()
+        val (draft, version) = synchronized(draftChanges) {
+            val version = selection.get()
+            val before = mutable.value
+            val matches = before.selected == space && before.current?.protectedChat != null
+            trace("protected-send clicked matches=$matches hasDraft=${before.draft.isNotBlank()} working=${before.working}")
+            if (!matches || before.working || selection.get() != version) return
+            val draft = before.composerDraft() ?: return
+            draft to version
+        }
         scope.launch {
             val allowed = withContext(Dispatchers.Main.immediate) { beforePublishing() }
-            val sameRoute = selection.get() == version && wasVisible.get()
-            trace("protected-send permission=$allowed sameRoute=$sameRoute")
-            if (allowed && sameRoute) queueSend(space, before.draft)
+            synchronized(navigationChanges) {
+                val current = mutable.value
+                val sameRoute = selection.get() == version && wasVisible.get() && current.target() == draft.target &&
+                    current.current?.protectedChat != null
+                trace("protected-send permission=$allowed sameRoute=$sameRoute")
+                if (allowed && sameRoute) queueSend(draft)
+            }
         }
     }
 
-    private fun queueSend(space: String? = null, requestedDraft: String? = null) {
-        val (target, text, draftRevision) = synchronized(navigationChanges) {
-            val before = mutable.value
-            val target = before.target() ?: return
-            if (space != null && (target.space != space || before.current?.protectedChat == null)) return
-            val text = requestedDraft ?: before.draft
-            if (text.isBlank()) return
-            trace("send protected=${space != null} draftChanged=${before.draft != text} working=${before.working}")
-            val revision = if (before.draft == text) draftVersions.getOrPut(target) { AtomicLong() }.get() else null
-            Triple(target, text, revision)
-        }
+    private fun queueSend(draft: MessageDraft) {
+        val (target, text, revision) = draft
+        trace("composer-send requested working=${mutable.value.working}")
         localAction(refreshAfter = true) {
             localAccess.withLock {
                 val current = requireNotNull(client)
-                fun displayedDraftStillMatches() = draftRevision != null && draftVersions[target]?.get() == draftRevision
+                fun displayedDraftStillMatches() = draftVersions[target]?.get() == revision
                 val queued = try {
                     traceLocalWork("queue-composer-message") {
                         current.sendFromComposer(target.space, target.channel, text, current.parent(target),
@@ -1227,21 +1238,20 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                     catch (saveFailure: Exception) { if (saveFailure !== failure) failure.addSuppressed(saveFailure) }
                     throw failure
                 }
-                val clearSavedAnchor = synchronized(navigationChanges) {
-                    updateWindow(target, null)
+                updateWindow(target, null)
+                val clearSavedAnchor = destinationVisit?.target != target
+                if (clearSavedAnchor) dirtyAnchors.remove(target)
+                synchronized(draftChanges) {
                     val consumed = displayedDraftStillMatches()
                     if (consumed) {
                         requireNotNull(draftVersions[target]).incrementAndGet()
                         dirtyDrafts.remove(target, text)
                     }
-                    val clear = destinationVisit?.target != target
-                    if (clear) dirtyAnchors.remove(target)
                     mutable.update {
                         if (it.target() != target) it else it.copy(
                             draft = if (consumed && it.draft == text) "" else it.draft, anchor = null,
                             followingLatest = true, scrollToMessage = MessageScroll(queued))
                     }
-                    clear
                 }
                 urgentOutbox.add(target.space)
                 wake.trySend(Unit)
@@ -1447,9 +1457,14 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         }
     }
     private fun persistLocal(current: SpaceClient) = traceLocalWork("persist-local") {
-        for ((target, text) in dirtyDrafts.entries.toList()) {
+        val drafts = synchronized(draftChanges) {
+            dirtyDrafts.map { (target, text) -> MessageDraft(target, text, requireNotNull(draftVersions[target]).get()) }
+        }
+        for ((target, text, revision) in drafts) {
             current.saveDraft(target, text)
-            dirtyDrafts.remove(target, text)
+            synchronized(draftChanges) {
+                if (draftVersions[target]?.get() == revision) dirtyDrafts.remove(target, text)
+            }
         }
         for ((slot, draft) in dirtyArticleDrafts.entries.toList()) saveArticleDraft(current, slot, draft)
         for ((target, viewport) in dirtyAnchors.entries.toList()) {
