@@ -1,5 +1,6 @@
 package nl.davidengelen.redsquare
 
+import android.os.SystemClock
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -13,6 +14,8 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 class FeedRefreshRedesignTest {
@@ -27,16 +30,27 @@ class FeedRefreshRedesignTest {
         val pending = AtomicBoolean(false)
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val firstQuote = AtomicBoolean(true)
+        val quoteRequests = AtomicInteger()
+        val firstQuoteStartedAt = AtomicLong()
         val quoteEntered = CountDownLatch(1)
         val releaseQuote = CountDownLatch(1)
+        val manualQuoteEntered = CountDownLatch(1)
+        val releaseManualQuote = CountDownLatch(1)
         lateinit var peer: ControlledFeedPeer
         withAppFrameFixture("read-during-refresh", "feed-refresh-evidence", initial, configurePeer = { peer = it },
             quoteArchiveResponse = { criteria ->
-                if (criteria.has("created_earlier_than") && !criteria.has("field2") && !criteria.has("sig") &&
-                    firstQuote.getAndSet(false)) {
-                    quoteEntered.countDown()
-                    check(releaseQuote.await(15, TimeUnit.SECONDS))
+                if (criteria.has("created_earlier_than") && !criteria.has("field2") && !criteria.has("sig")) {
+                    when (quoteRequests.incrementAndGet()) {
+                        1 -> {
+                            firstQuoteStartedAt.set(SystemClock.elapsedRealtime())
+                            quoteEntered.countDown()
+                            check(releaseQuote.await(15, TimeUnit.SECONDS))
+                        }
+                        2 -> {
+                            manualQuoteEntered.countDown()
+                            check(releaseManualQuote.await(15, TimeUnit.SECONDS))
+                        }
+                    }
                 }
                 "[]"
             }, archiveResponse = { criteria ->
@@ -56,8 +70,18 @@ class FeedRefreshRedesignTest {
                 }
                 assertTrue("Refresh stays accessible while the displayed feed's background quote read is pending",
                     ui.refreshableContentReady())
+                assertTrue("The background quote request is still inside its native client deadline",
+                    SystemClock.elapsedRealtime() - firstQuoteStartedAt.get() < 8_000)
+                ui.refreshKeepingReadingPosition()
                 releaseQuote.countDown()
-                ui.waitUntil(15_000) { ui.refreshableContentReady() }
+                ui.waitUntil(10_000) { manualQuoteEntered.count == 0L }
+                assertFalse("The new manual refresh still owns the indicator", ui.refreshableContentReady())
+                ui.onNodeWithText("Feed updated.").assertDoesNotExist()
+                ui.pullToRefresh("feed-post-list")
+                assertEquals("A repeat pull cannot start a second manual read", 2, quoteRequests.get())
+                captureNativeScreen(File(instrumentation.targetContext.cacheDir, "feed-refresh-evidence/held-manual-refresh.png"))
+                releaseManualQuote.countDown()
+                ui.waitUntil(15_000) { ui.refreshableContentReady() && ui.onNodeWithText("Feed updated.").isDisplayed() }
                 ui.onNodeWithTag("feed-post-list").performScrollToIndex(0)
                 val fresh = postingArchiveRow(SaitoTransaction.create(SaitoWallet.fromPrivateKey("0".repeat(63) + "1"),
                     RedSquarePosts.message("A new post while you read"), 1_700_000_100_000)) // Published unsafe fixture only.
@@ -109,7 +133,7 @@ class FeedRefreshRedesignTest {
                     collapsedTarget.fetchSemanticsNode().boundsInRoot.top, 1f)
                 assertRefreshFeedbackAtTop("collapsed-reading")
                 captureNativeScreen(File(instrumentation.targetContext.cacheDir, "feed-refresh-evidence/collapsed-reading.png"))
-            } finally { releaseQuote.countDown(); release.countDown() }
+            } finally { releaseQuote.countDown(); releaseManualQuote.countDown(); release.countDown() }
         }
     }
 

@@ -75,6 +75,8 @@ import java.util.UUID
 
 private enum class FeedOverlay { QUEUE, AUTHOR_CHANGES, COMPOSER }
 
+private data class ManualFeedRefresh(val generation: Int, val topPost: String?)
+
 private data class FeedArchiveRead(
     val wallet: SaitoWallet?,
     val cacheReady: Boolean,
@@ -128,9 +130,12 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
     var recovered by remember { mutableStateOf(false) }
     var hadOutage by rememberSaveable { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
-    var pullRefreshing by remember { mutableStateOf(false) }
-    var manualPullPending by remember { mutableStateOf(false) }
-    var pulledTopPost by remember { mutableStateOf<String?>(null) }
+    var manualPull by remember(cache, wallet?.publicKey) { mutableStateOf<ManualFeedRefresh?>(null) }
+    val pullRefreshing = manualPull != null
+    fun restartFeedRead() {
+        manualPull = null
+        refresh++
+    }
     var pullRefreshSucceeded by remember { mutableStateOf(false) }
     var composing by rememberSaveable { mutableStateOf(false) }
     // The feed owns this visit even if the animated editor body is remounted.
@@ -353,20 +358,24 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
         // One owner watches actual input changes. A repeated Compose pass with the
         // same network, wallet and refresh request leaves its read in progress.
         snapshotFlow { archiveRead }.collectLatest { request ->
+            fun finishManualPull(): ManualFeedRefresh? {
+                val owned = manualPull?.takeIf { it.generation == request.refresh && refresh == request.refresh }
+                if (owned != null) manualPull = null
+                return owned
+            }
             if (!request.internet.available) { hadOutage = true; recovered = false }
             val readWallet = request.wallet ?: return@collectLatest
             if (!request.cacheReady) return@collectLatest
             if (request.followingView && (!request.followingReady || request.followingAccounts.isEmpty())) {
-                loading = false; pullRefreshing = false; manualPullPending = false; pulledTopPost = null
+                loading = false
+                finishManualPull()
                 return@collectLatest
             }
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (currentCoroutineContext().isActive) {
                     if (!request.internet.available) {
                         loading = false
-                        pullRefreshing = false
-                        manualPullPending = false
-                        pulledTopPost = null
+                        finishManualPull()
                         hadOutage = true
                         recovered = false
                         delay(1000)
@@ -376,8 +385,9 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
                     try {
                         var authorFailure = false
                         var readSucceeded = false
+                        val retryContinuations = manualPull?.generation == request.refresh && refresh == request.refresh
                         withContext(Dispatchers.IO) {
-                            if (manualPullPending) archivePolicy.retryContinuations()
+                            if (retryContinuations) archivePolicy.retryContinuations()
                             val authors = if (request.followingView) request.followingAccounts.sorted() else listOf<String?>(null)
                             var rowCount = 0
                             var validCount = 0
@@ -479,17 +489,16 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
                                 }
                             }
                         }
+                        if (refresh != request.refresh) return@repeatOnLifecycle
                         failed = authorFailure
                         followingPartial = authorFailure && readSucceeded
-                        if (manualPullPending) {
+                        finishManualPull()?.let { completed ->
                             // A pull from the top asks to see the new leading posts. Stable lazy
                             // keys otherwise keep the former first post in view, leaving new posts above it.
                             // If the reader moved while waiting, retain their chosen position.
-                            if (pulledTopPost != null && position.firstVisibleItemScrollOffset == 0 &&
-                                position.layoutInfo.visibleItemsInfo.firstOrNull()?.key == pulledTopPost)
+                            if (completed.topPost != null && position.firstVisibleItemScrollOffset == 0 &&
+                                position.layoutInfo.visibleItemsInfo.firstOrNull()?.key == completed.topPost)
                                 position.requestScrollToItem(0)
-                            manualPullPending = false
-                            pulledTopPost = null
                             pullRefreshSucceeded = !authorFailure
                         }
                         if (authorFailure) { recovered = false; hadOutage = !readSucceeded }
@@ -497,10 +506,16 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
                     } catch (_: TimeoutCancellationException) {
                         // The request's own deadline must not cancel the foreground polling loop.
                         currentCoroutineContext().ensureActive()
-                        manualPullPending = false; pulledTopPost = null; failed = true; followingPartial = false; hadOutage = true; recovered = false
+                        if (refresh != request.refresh) return@repeatOnLifecycle
+                        finishManualPull()
+                        failed = true; followingPartial = false; hadOutage = true; recovered = false
                     } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { manualPullPending = false; pulledTopPost = null; failed = true; followingPartial = false; hadOutage = true; recovered = false }
-                    finally { if (currentCoroutineContext().isActive) { loading = false; pullRefreshing = false } }
+                    catch (_: Exception) {
+                        if (refresh != request.refresh) return@repeatOnLifecycle
+                        finishManualPull()
+                        failed = true; followingPartial = false; hadOutage = true; recovered = false
+                    }
+                    finally { if (currentCoroutineContext().isActive && refresh == request.refresh) loading = false }
                     delay(if (failed) 5_000 else 30_000)
                 }
             }
@@ -546,11 +561,11 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
             return@content
         }
         if (!externalRoute && reviewingChanges && wallet != null) {
-            SavedAuthorActionsScreen(wallet, endpoint, backend, childModifier) { reviewingChanges = false; refresh++ }
+            SavedAuthorActionsScreen(wallet, endpoint, backend, childModifier) { reviewingChanges = false; restartFeedRead() }
             return@content
         }
         if (!externalRoute && newPostEditor != null && wallet != null) {
-            PostComposerScreen(wallet, endpoint, backend, childModifier, newPostEditor) { composing = false; refresh++ }
+            PostComposerScreen(wallet, endpoint, backend, childModifier, newPostEditor) { composing = false; restartFeedRead() }
             return@content
         }
         when (val destination = navigation.lastOrNull()) {
@@ -599,7 +614,7 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
             }
             is BrowseDestination.Conversation -> {
                 ConversationScreen(wallet, endpoint, backend, destination.post, childModifier,
-                    onBack = { back(); refresh++ }, onIdentity = { openProfile(it) },
+                    onBack = { back(); restartFeedRead() }, onIdentity = { openProfile(it) },
                     onPost = { navigation.add(BrowseDestination.Conversation(it)) }, social = social, quotes = quotes,
                     onQuote = { navigation.add(BrowseDestination.Quote(it)) }, authorActions = authorActions, view = destination.view)
                 return@content
@@ -607,14 +622,14 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
             is BrowseDestination.Author -> {
                 if (wallet != null && wallet.publicKey == destination.post.author) {
                     AuthorEditScreen(wallet, endpoint, backend, destination.post, childModifier, destination.kind) {
-                        back(); refresh++
+                        back(); restartFeedRead()
                     }
                     return@content
                 }
             }
             is BrowseDestination.Quote -> {
                 if (wallet != null) {
-                    PostComposerScreen(wallet, endpoint, backend, childModifier, destination.editor, quote = destination.post) { back(); refresh++ }
+                    PostComposerScreen(wallet, endpoint, backend, childModifier, destination.editor, quote = destination.post) { back(); restartFeedRead() }
                     return@content
                 }
             }
@@ -641,7 +656,7 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
                 recovered -> listOf(stringResource(R.string.status_connection_recovered))
                 else -> emptyList()
             }, actionLabel = if (failed && !noInternet) stringResource(R.string.retry) else null,
-                actionEnabled = !loading, onAction = { refresh++ })
+                actionEnabled = !loading, onAction = ::restartFeedRead)
             FeedToolbar(followingView = followingView, onFollowing = { followingView = it },
                 maintenanceEnabled = wallet != null, onQueue = { reviewingQueue = true },
                 onChanges = { reviewingChanges = true }, modifier = Modifier.testTag("feed-tabs"))
@@ -687,10 +702,14 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
             // Keep a restored list position until the asynchronous cache read has finished.
             val canRefresh = wallet != null && !pullRefreshing && (!loading || visiblePosts.isNotEmpty())
             val refreshContent: () -> Unit = {
-                if (wallet != null && !pullRefreshing) {
-                    pulledTopPost = if (position.firstVisibleItemIndex == 0 && position.firstVisibleItemScrollOffset == 0)
+                if (wallet != null && manualPull == null) {
+                    val topPost = if (position.firstVisibleItemIndex == 0 && position.firstVisibleItemScrollOffset == 0)
                         position.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String else null
-                    avatars?.refresh(); pullRefreshing = true; manualPullPending = true; pullRefreshSucceeded = false; refresh++
+                    val generation = refresh + 1
+                    manualPull = ManualFeedRefresh(generation, topPost)
+                    pullRefreshSucceeded = false
+                    refresh = generation
+                    avatars?.refresh()
                 }
             }
             if (cacheReady && personal?.ready == true) PullToRefreshBox(
