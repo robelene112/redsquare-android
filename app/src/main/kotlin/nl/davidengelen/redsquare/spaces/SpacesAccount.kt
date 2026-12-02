@@ -7,6 +7,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -72,6 +73,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         val exactDestination: Boolean = false,
         val accessRevision: Long = 0,
         val spaceAccessRevisions: Map<String, Long> = emptyMap(),
+        val presentedAccessRevision: Long? = null,
         val ready: Boolean = false, val savingNavigation: Boolean = false, val loadingChannel: Boolean = false, val hasEarlier: Boolean = false, val hasLater: Boolean = false, val scrollToMessage: MessageScroll? = null, val windowFrom: Long = 0, val followingLatest: Boolean = true)
     private val appContext = context.applicationContext
     private val fixtureTrace = (nl.davidengelen.redsquare.BuildConfig.DEBUG ||
@@ -500,6 +502,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         val target = before.target()
         if (expectedTarget != null && (target != expectedTarget || before.loadingChannel || before.projectingDestination))
             return@withLock
+        val presentedAccessRevision = target?.let { current.readScopeRevision(it.space) }
         val visit = destinationVisit?.takeIf { it.target == target }
         val deniedDestination = visit != null && !current.destinationAccessAllowed(visit.address)
         val projection = current.presentation(target?.space, target?.channel, target?.let(::windowFrom), target?.let { current.parent(it) },
@@ -533,6 +536,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                 if (updated.target() != target || updated.loadingChannel) updated
                 else updated.copy(
                     savedHistoryCheckedAt = checkedAt, destinationReadDenied = deniedDestination,
+                    presentedAccessRevision = presentedAccessRevision,
                     current = community, channels = channels, categories = projection.categories, members = members,
                     bannedMembers = bannedMembers, notificationPolicy = notifications, pinStatus = pins,
                     messages = messages, threadParent = projection.threadParent, invitation = invitation,
@@ -624,7 +628,8 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                 problem = null, listingIntent = null, publicLink = null, archiveChange = null, roleChange = null, channelEdit = null, channelCreation = null, categoryChange = null, visibilityChange = null, dissolutionChange = null, categories = emptyList(), channelAccessChange = null, membershipChange = null, ownershipOffer = null, ownershipChange = null, bannedMembers = emptySet(),
                 contentLoaded = false, loadingChannel = space != null, scrollToMessage = null, articleFocus = article,
                 savedDestination = savedDestination, savedHistoryCheckedAt = null,
-                projectingDestination = false, destinationReadDenied = false, exactDestination = exact != null)
+                projectingDestination = false, destinationReadDenied = false, exactDestination = exact != null,
+                presentedAccessRevision = null)
             mutable.update { if (exact == null) reset(it) else it.copy(projectingDestination = true) }
             scope.launch {
                 try {
@@ -659,6 +664,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                             if (anchor != null) historyWindows.putIfAbsent(target, anchor.windowFrom)
                         }
                         val start = if (exactAddress != null) jump?.position else windowFrom(target)
+                        val presentedAccessRevision = current.readScopeRevision(space)
                         val projection = current.presentation(space, target.channel, start, parent, includeCommunities = false)
                         val community = requireNotNull(projection.current)
                         val window = requireNotNull(projection.window)
@@ -711,6 +717,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                                     notificationPolicy = notificationPolicy, pinStatus = pinStatus,
                                     scrollToMessage = jump?.let { MessageScroll(it.id, showBody = true) },
                                     openedPublicReference = exact?.link ?: next.openedPublicReference,
+                                    presentedAccessRevision = presentedAccessRevision,
                                     messages = messages, loadingChannel = false, contentLoaded = window.loaded, hasEarlier = window.hasEarlier,
                                     hasLater = window.hasLater, windowFrom = window.from, followingLatest = start == null)
                             }
@@ -1545,18 +1552,34 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         } }
     }
 
-    private suspend fun markMessageAttempted(attempt: SpaceClient.MessageDeliveryAttempt) = localAccess.withLock {
+    private suspend fun markMessageAttempted(attempt: SpaceClient.MessageDeliveryAttempt) {
         val target = Target(attempt.space, attempt.channel, attempt.thread)
-        // A queued projection may already be reading the old pending row.
-        // Wait for that projection before changing the visible attempt state.
-        mutable.update { state ->
-            if (state.target() != target || state.loadingChannel || state.projectingDestination || state.destinationReadDenied)
-                return@update state
-            val index = state.messages.indexOfFirst { it.id == attempt.message && it.pending && !it.attempted }
-            if (index < 0) state else state.copy(messages = state.messages.toMutableList().apply {
-                set(index, get(index).copy(attempted = true))
-            })
+        val needsProjection = localAccess.withLock {
+            val current = client ?: return@withLock false
+            val visible = mutable.value.target() ?: return@withLock false
+            val authority by lazy { current.community(visible.space, visible.channel) }
+            fun needsAccessRefresh(state: State): Boolean {
+                if (state.target() != visible || state.loadingChannel || state.projectingDestination) return false
+                if (state.exactDestination || state.presentedAccessRevision != current.readScopeRevision(visible.space))
+                    return true
+                val presented = state.current ?: return true
+                // An outbox attempt does not change attention counts. Check fresh
+                // permissions, including write restrictions and pending controls.
+                return authority.copy(pending = presented.pending, unread = presented.unread,
+                    hasUnread = presented.hasUnread, personalUnread = presented.personalUnread) != presented
+            }
+            // Serialize with the queued projection so it cannot overwrite a newer attempt flag.
+            val before = mutable.getAndUpdate { state ->
+                if (state.target() != target || state.loadingChannel || state.projectingDestination ||
+                    state.destinationReadDenied || needsAccessRefresh(state)) return@getAndUpdate state
+                val index = state.messages.indexOfFirst { it.id == attempt.message && it.pending && !it.attempted }
+                if (index < 0) state else state.copy(messages = state.messages.toMutableList().apply {
+                    set(index, get(index).copy(attempted = true))
+                })
+            }
+            needsAccessRefresh(before)
         }
+        if (needsProjection) publish(includeCommunities = canRefreshCommunityList())
     }
 
     fun consumeRecoveredHistory(archive: SpaceCrypto.Scope) {
