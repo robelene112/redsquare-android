@@ -1328,7 +1328,7 @@ SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->openingDestination(Lnl/david
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->parent(Lnl/davidengelen/redsquare/spaces/SpaceClient;Lnl/davidengelen/redsquare/spaces/SpacesAccount$Target;)Lnl/davidengelen/redsquare/spaces/SpaceClient$Message;
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->peerCall(Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->persistLocal(Lnl/davidengelen/redsquare/spaces/SpaceClient;)V
-SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->publish(ZLnl/davidengelen/redsquare/spaces/SpacesAccount$Target;Ljava/lang/Long;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->publish(ZLnl/davidengelen/redsquare/spaces/SpacesAccount$Target;Ljava/lang/Long;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->refreshBackground(Lnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->refreshOtherSpaces$canContinue(Lnl/davidengelen/redsquare/spaces/SpacesAccount;)Z
 SPLnl/davidengelen/redsquare/spaces/SpacesAccount;->refreshOtherSpaces(Lnl/davidengelen/redsquare/spaces/SpaceClient;Ljava/util/List;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

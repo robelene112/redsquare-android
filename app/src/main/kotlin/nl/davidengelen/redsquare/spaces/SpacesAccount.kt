@@ -102,6 +102,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
     private val sweptFileChannels = ConcurrentHashMap.newKeySet<Target>()
     private val managementChanges = Any()
     private val urgentOutbox = ConcurrentHashMap.newKeySet<String>()
+    private val activeComposer = AtomicReference<Target?>(null)
     private val closed = AtomicBoolean()
     private val selection = AtomicLong()
     private val protectedSendApproval = AtomicLong(-1)
@@ -531,7 +532,9 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         fun applies(state: State): Boolean {
             if (expectedTarget != null && (state.target() != expectedTarget || state.loadingChannel || state.projectingDestination))
                 return false
-            if (yieldToQueuedWork && (state.working || target?.space?.let(urgentOutbox::contains) == true)) return false
+            if (yieldToQueuedWork && target != null && !state.exactDestination && !state.destinationReadDenied &&
+                state.presentedAccessRevision == current.readScopeRevision(target.space) &&
+                (activeComposer.get() == target || target.space in urgentOutbox)) return false
             return movedLatestWindow == null || target != null && !state.openingDestination() && !state.exactDestination &&
                 !state.destinationReadDenied && state.followingLatest && windowFrom(target) == null && state.windowFrom < movedLatestWindow
         }
@@ -1235,7 +1238,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
     private fun queueSend(draft: MessageDraft) {
         val (target, text, revision) = draft
         trace("composer-send requested working=${mutable.value.working}")
-        localAction(refreshAfter = true) {
+        localAction(refreshAfter = true, composer = target) {
             localAccess.withLock {
                 val current = requireNotNull(client)
                 fun displayedDraftStillMatches() = draftVersions[target]?.get() == revision
@@ -2190,13 +2193,14 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
     } }
     fun clearProblem() { mutable.update { it.copy(problem = null) } }
     private fun localAction(problem: Problem = Problem.SAVE, isCurrent: () -> Boolean = { true }, reference: String? = null,
-        refreshAfter: Boolean = false,
+        refreshAfter: Boolean = false, composer: Target? = null,
         action: suspend () -> Unit): Boolean {
         fun report(update: (State) -> State) = synchronized(navigationChanges) {
             if (isCurrent()) mutable.update(update)
         }
         val request = synchronized(navigationChanges) {
             if (closed.get() || navigationSaving.get() || mutable.value.working || mutable.value.loading) return false
+            if (composer != null) activeComposer.set(composer)
             mutable.update { state ->
                 val working = state.copy(working = true, problem = null)
                 if (reference == null) working else working.copy(openingPublicReference = reference, previewIssue = null, requiredNode = null)
@@ -2222,6 +2226,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
             job.invokeOnCompletion { failure ->
                 synchronized(navigationChanges) {
                     if (referenceRequest === job) referenceRequest = null
+                    if (composer != null) activeComposer.compareAndSet(composer, null)
                     mutable.update { it.copy(working = false, openingPublicReference = null) }
                 }
                 // An urgent send can finish while the local operation is still
