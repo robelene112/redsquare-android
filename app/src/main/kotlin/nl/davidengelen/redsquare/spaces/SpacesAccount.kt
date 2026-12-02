@@ -529,12 +529,14 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         val current = client ?: return@withLock
         val before = mutable.value
         val target = before.target()
+        val authority by lazy { target?.let { current.community(it.space, it.channel) } }
         fun applies(state: State): Boolean {
             if (expectedTarget != null && (state.target() != expectedTarget || state.loadingChannel || state.projectingDestination))
                 return false
             if (yieldToQueuedWork && target != null && !state.exactDestination && !state.destinationReadDenied &&
                 state.presentedAccessRevision == current.readScopeRevision(target.space) &&
-                (activeComposer.get() == target || target.space in urgentOutbox)) return false
+                (activeComposer.get() == target || target.space in urgentOutbox) &&
+                state.current?.let { authority?.matchesDisplayedCommunity(it) } == true) return false
             return movedLatestWindow == null || target != null && !state.openingDestination() && !state.exactDestination &&
                 !state.destinationReadDenied && state.followingLatest && windowFrom(target) == null && state.windowFrom < movedLatestWindow
         }
@@ -1683,6 +1685,10 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         } }
     }
 
+    private fun SpaceClient.Community.matchesDisplayedCommunity(displayed: SpaceClient.Community): Boolean =
+        copy(pending = displayed.pending, unread = displayed.unread, hasUnread = displayed.hasUnread,
+            personalUnread = displayed.personalUnread) == displayed
+
     private suspend fun markMessageAttempted(attempt: SpaceClient.MessageDeliveryAttempt) {
         val target = Target(attempt.space, attempt.channel, attempt.thread)
         val operation = attempt.changeOperationId
@@ -1697,8 +1703,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                 val presented = state.current ?: return true
                 // An outbox attempt does not change attention counts. Check fresh
                 // permissions, including write restrictions and pending controls.
-                return authority.copy(pending = presented.pending, unread = presented.unread,
-                    hasUnread = presented.hasUnread, personalUnread = presented.personalUnread) != presented
+                return !authority.matchesDisplayedCommunity(presented)
             }
             fun applies(state: State): Boolean = state.target() == target && !state.loadingChannel &&
                 !state.projectingDestination && !state.destinationReadDenied && !needsAccessRefresh(state)
@@ -1746,8 +1751,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
             mutable.update { view ->
                 if (!applies(view)) return@update view
                 val displayed = view.current ?: return@update view
-                if (authority.copy(pending = displayed.pending, unread = displayed.unread, hasUnread = displayed.hasUnread,
-                        personalUnread = displayed.personalUnread) != displayed) return@update view
+                if (!authority.matchesDisplayedCommunity(displayed)) return@update view
                 val confirmed = confirmation.replacingPendingTail(view.messages) ?: return@update view
                 view.copy(messages = confirmed, current = displayed.copy(pending = authority.pending),
                     windowFrom = confirmation.window.from, hasEarlier = confirmation.window.hasEarlier,
