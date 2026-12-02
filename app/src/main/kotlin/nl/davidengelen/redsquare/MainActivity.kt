@@ -10,6 +10,8 @@ import nl.davidengelen.redsquare.saito.TalkLink
 import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
+import android.util.TypedValue
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,11 +39,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -50,6 +54,8 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.widget.TextViewCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -826,7 +832,7 @@ class MainActivity : ComponentActivity() {
                         .padding(vertical = if (shortWindow) 0.dp else 4.dp)) {
                         if (openingInitialSpace && !failed && (!backendReady || backend != null)) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(stringResource(R.string.spaces_destination_opening))
+                                OpeningSpaceLabel()
                             }
                         } else if (usernameOpen && wallet != null && backend != null) {
                             chrome(false)
@@ -1321,4 +1327,25 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+/** The first Space link frame only needs a static, accessible status label. */
+@Composable
+private fun OpeningSpaceLabel() {
+    val label = stringResource(R.string.spaces_destination_opening)
+    val color = LocalContentColor.current.toArgb()
+    val typography = MaterialTheme.typography.bodyLarge
+    AndroidView(
+        factory = { context -> TextView(context).apply {
+            includeFontPadding = false
+            typeface = android.graphics.Typeface.SANS_SERIF
+            letterSpacing = 0f
+        } },
+        update = { view ->
+            if (view.text.toString() != label) view.text = label
+            view.setTextColor(color)
+            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, typography.fontSize.value)
+            TextViewCompat.setLineHeight(view, TypedValue.COMPLEX_UNIT_SP, typography.lineHeight.value)
+        },
+    )
 }
