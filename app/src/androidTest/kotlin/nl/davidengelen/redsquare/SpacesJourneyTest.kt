@@ -168,7 +168,10 @@ class SpacesJourneyTest {
                     addProperty("text", touchText)
                 }
                 ui.waitUntil(15_000) { command("protected-chat-proof", touchParameters).get("readByIndependentPeer").asBoolean }
-                capture("protected-chat-screen-tap", touchText)
+                // Peer acceptance can precede the sender's next composition. UiAutomator
+                // alone does not advance the Compose rule's test clock during capture.
+                captureNativeScreen(File(evidence, "protected-chat-screen-tap.png"), touchText,
+                    advanceTestFrame = ui.mainClock::advanceTimeByFrame)
                 observation.addProperty("screenTapReceived", true)
                 File(evidence, "protected-chat-result.json").writeText(observation.toString())
             }

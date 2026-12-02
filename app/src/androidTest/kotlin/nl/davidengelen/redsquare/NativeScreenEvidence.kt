@@ -7,7 +7,7 @@ import androidx.test.uiautomator.Until
 import java.io.File
 
 /** Separate screen observations, not an atomic screenshot/hierarchy pair. */
-fun captureNativeScreen(file: File, expectedText: String? = null) {
+fun captureNativeScreen(file: File, expectedText: String? = null, advanceTestFrame: (() -> Unit)? = null) {
     val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
     val started = android.os.SystemClock.elapsedRealtime()
     file.parentFile?.mkdirs()
@@ -19,6 +19,7 @@ fun captureNativeScreen(file: File, expectedText: String? = null) {
         val deadline = started + 10_000
         while (true) {
             check(android.os.SystemClock.elapsedRealtime() <= deadline) { "Native exact-text observation timed out" }
+            advanceTestFrame?.invoke()
             device.dumpWindowHierarchy(hierarchyFile)
             val visible = nativeXmlHasVisibleText(hierarchyFile, requireNotNull(expectedText))
             val observed = android.os.SystemClock.elapsedRealtime()
