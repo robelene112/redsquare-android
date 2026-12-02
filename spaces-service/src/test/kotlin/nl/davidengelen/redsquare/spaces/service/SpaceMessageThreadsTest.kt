@@ -244,14 +244,17 @@ class SpaceMessageThreadsTest {
                     var loseEditReply = false
                     val attempts = mutableListOf<String>()
                     var attemptedChange: SpaceClient.MessageDeliveryAttempt? = null
+                    val replacedOperations = mutableMapOf<String, String>()
                     lateinit var writer: SpaceClient
                     fun author() = SpaceClient(member, "fixture-node", service.publicKey, memberStore, clock,
                         onMessageDeliveryAttempt = { attempt ->
-                            if (attempt.changeOperationId != null) {
+                            val operation = attempt.changeOperationId
+                            if (operation != null) {
                                 attemptedChange = attempt
                                 val change = requireNotNull(writer.message(attempt.space, attempt.message, attempt.channel)?.change)
-                                assertEquals(attempt.changeOperationId, change.operationId)
-                                assertTrue(change.attempted)
+                                val replacement = replacedOperations[operation]
+                                assertEquals(replacement ?: operation, change.operationId)
+                                assertEquals(replacement == null, change.attempted)
                                 assertFalse(change.rejected)
                                 assertFalse(change.cancelled)
                             }
@@ -305,6 +308,13 @@ class SpaceMessageThreadsTest {
                     writer.flush(space)
                     assertNull(writer.timeline(space).single().change)
                     assertEquals("The newer requested text", writer.timeline(space).single().text)
+
+                    val settled = writer.timeline(space).single()
+                    val olderEdit = writer.editMessage(space, settled, "Queued earlier on the same message")
+                    val newerEdit = writer.editMessage(space, settled, "Still queued when the older edit is sent")
+                    replacedOperations[olderEdit] = newerEdit
+                    writer.flush(space)
+                    assertEquals("Still queued when the older edit is sent", writer.timeline(space).single().text)
 
                     val root = writer.timeline(space).single()
                     writer.reply(space, root, "A reply awaiting changes", channel)

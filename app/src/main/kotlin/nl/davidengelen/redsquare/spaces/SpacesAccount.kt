@@ -1393,19 +1393,21 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         }
     }
     fun editMessage(target: Target, message: SpaceClient.Message, text: String, onQueued: () -> Unit) =
-        changeMessage(target, onQueued) { editMessage(target.space, message, text, target.channel) }
+        changeMessage(target, message.id, onQueued) { editMessage(target.space, message, text, target.channel) }
     fun deleteMessage(target: Target, message: SpaceClient.Message, onQueued: () -> Unit) =
-        changeMessage(target, onQueued) { deleteMessage(target.space, message, target.channel) }
-    private fun changeMessage(target: Target, onQueued: () -> Unit, change: SpaceClient.() -> String) {
+        changeMessage(target, message.id, onQueued) { deleteMessage(target.space, message, target.channel) }
+    private fun changeMessage(target: Target, messageId: String, onQueued: () -> Unit, change: SpaceClient.() -> String) {
         if (mutable.value.target() != target) return
         localAction(isCurrent = { mutable.value.target() == target }, refreshAfter = true) {
-            localAccess.withLock {
+            val visible = localAccess.withLock {
                 requireNotNull(client).change()
                 urgentOutbox.add(target.space)
+                val state = mutable.value
+                state.target() == target && state.messages.any { it.id == messageId }
             }
             wake.trySend(Unit)
             onQueued()
-            publish()
+            if (visible) publish(includeCommunities = false, expectedTarget = target)
         }
     }
     fun readingPosition(space: String, followLatest: Boolean) {
@@ -1674,7 +1676,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         val operation = attempt.changeOperationId
         val needsProjection = localAccess.withLock {
             val current = client ?: return@withLock false
-            val visible = mutable.value.target() ?: return@withLock (operation != null)
+            val visible = mutable.value.target() ?: return@withLock false
             val authority by lazy { current.community(visible.space, visible.channel) }
             fun needsAccessRefresh(state: State): Boolean {
                 if (state.target() != visible || state.loadingChannel || state.projectingDestination) return false
@@ -1696,9 +1698,8 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
             }
             fun changedRow(message: SpaceClient.Message): SpaceClient.Message? {
                 if (operation == null) return message.takeIf { it.pending }?.copy(attempted = true)
-                val displayed = message.change
-                val change = if (displayed?.operationId == operation && !displayed.rejected && !displayed.cancelled)
-                    displayed.copy(attempted = true) else durableChange ?: return null
+                // A later queued change can have replaced this attempt's durable pointer.
+                val change = durableChange ?: return null
                 return message.copy(change = change)
             }
             // Serialize with the queued projection so it cannot overwrite a newer attempt flag.
@@ -1711,8 +1712,9 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                 if (row == changed) state
                 else state.copy(messages = state.messages.toMutableList().apply { set(index, changed) })
             }
-            if (operation == null) needsAccessRefresh(before)
-            else !applies(before) || before.messages.firstOrNull { it.id == attempt.message }?.let(::changedRow) == null
+            // An off-screen change cannot affect the displayed conversation until its receipt.
+            needsAccessRefresh(before) || operation != null && applies(before) &&
+                before.messages.any { it.id == attempt.message } && durableChange == null
         }
         if (needsProjection) publish(includeCommunities = canRefreshCommunityList())
     }
