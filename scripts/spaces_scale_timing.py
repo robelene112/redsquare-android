@@ -397,10 +397,17 @@ def measure(adb, evidence, package, endpoint, endpoints, manifest, contract, ref
         while True:
             raw = fresh_hierarchy(adb, '/sdcard/spaces-scale-view.xml', evidence / f'{name}.xml')
             if raw is not None:
-                nodes = [n for n in ElementTree.fromstring(raw).iter('node') if n.get('package') == package]
-                result = until(nodes)
-                if result is not None:
-                    return result
+                try:
+                    document = ElementTree.fromstring(raw)
+                except ElementTree.ParseError as failure:
+                    # Android can return a partial dump while changing windows.
+                    (evidence / f'{name}-malformed.xml').write_bytes(raw)
+                    (evidence / f'{name}-malformed.txt').write_text(str(failure) + '\n')
+                else:
+                    nodes = [n for n in document.iter('node') if n.get('package') == package]
+                    result = until(nodes)
+                    if result is not None:
+                        return result
             if time.monotonic() >= deadline:
                 raise RuntimeError(f'Expected native state was absent in {name}')
             time.sleep(.15)
