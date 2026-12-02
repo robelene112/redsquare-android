@@ -685,8 +685,9 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
             if (feedNotice == null && !failed && posts.isEmpty() && !loading && wallet != null)
                 Text(stringResource(R.string.feed_empty))
             // Keep a restored list position until the asynchronous cache read has finished.
+            val canRefresh = wallet != null && !pullRefreshing && (!loading || visiblePosts.isNotEmpty())
             val refreshContent: () -> Unit = {
-                if (wallet != null) {
+                if (wallet != null && !pullRefreshing) {
                     pulledTopPost = if (position.firstVisibleItemIndex == 0 && position.firstVisibleItemScrollOffset == 0)
                         position.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String else null
                     avatars?.refresh(); pullRefreshing = true; manualPullPending = true; pullRefreshSucceeded = false; refresh++
@@ -697,7 +698,7 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
                 onRefresh = refreshContent,
                 modifier = Modifier.weight(1f).fillMaxWidth()
             ) {
-                LazyColumn(Modifier.fillMaxSize().testTag("feed-post-list").refreshAction(wallet != null && !loading, refreshContent).then(readingAnchor), state = position,
+                LazyColumn(Modifier.fillMaxSize().testTag("feed-post-list").refreshAction(canRefresh, refreshContent).then(readingAnchor), state = position,
                     contentPadding = PaddingValues(bottom = 88.dp + with(LocalDensity.current) { readingEndSpace.toDp() })) {
                     items(visiblePosts, key = { it.id }) { post ->
                         PostCard(post, backend, onIdentity = { openProfile(it) },
