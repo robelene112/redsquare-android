@@ -657,7 +657,10 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
                 else -> emptyList()
             }, actionLabel = if (failed && !noInternet) stringResource(R.string.retry) else null,
                 actionEnabled = !loading, onAction = ::restartFeedRead)
-            FeedToolbar(followingView = followingView, onFollowing = { followingView = it },
+            FeedToolbar(followingView = followingView, onFollowing = { next ->
+                if (followingView != next && manualPull != null) restartFeedRead()
+                followingView = next
+            },
                 maintenanceEnabled = wallet != null, onQueue = { reviewingQueue = true },
                 onChanges = { reviewingChanges = true }, modifier = Modifier.testTag("feed-tabs"))
             val visiblePosts = posts.filter { post -> personal?.hidesPosts(post.author) == false &&
