@@ -321,7 +321,12 @@ def diagnose_scroll(adb, evidence, package, open_fixture, thresholds):
 
     cold_pids = []
     cold_frames = []
-    config = FRAME_TIMELINE_TRACE + 'duration_ms: 180000\nwrite_into_file: true\nfile_write_period_ms: 5000\n'
+    config = FRAME_TIMELINE_TRACE + '''
+data_sources { config { name: "track_event" target_buffer: 1 } }
+duration_ms: 180000
+write_into_file: true
+file_write_period_ms: 5000
+'''
     with capture_trace(adb, evidence, config):
         for trial in range(1, 4):
             name = f'cold-{trial}'
@@ -332,6 +337,12 @@ def diagnose_scroll(adb, evidence, package, open_fixture, thresholds):
             cold_frames.append(max(frame['durationMs'] for frame in observe(name)))
         if len(set(cold_pids)) != len(cold_pids):
             raise RuntimeError('Cold diagnostic launches did not use distinct processes')
+
+        tracing = shell('am', 'broadcast', '-a', 'androidx.tracing.perfetto.action.ENABLE_TRACING',
+                        '-n', package + '/androidx.tracing.perfetto.TracingReceiver')
+        (evidence / 'composition-tracing.txt').write_text(tracing)
+        if not re.search(r'Broadcast completed: result=(1|2)(?:,|$)', tracing, re.M):
+            raise RuntimeError('Compose tracing must be enabled in the warm process before attribution')
 
         previous_history = 'General • Benchmark Space 001 • record '.encode()
         latest = previous_history + b'384.'
