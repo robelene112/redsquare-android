@@ -696,7 +696,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         val gestureLatest by rememberUpdatedState(compactLatest)
                         val holdLatestBody = latestBodyView?.let { it.id == compactLatest && it.holding } == true
                         val automaticBody = compactLatest?.takeIf {
-                            state.followingLatest && latestBodyView?.id != it &&
+                            state.followingLatest && !state.hasLater && latestBodyView?.id != it &&
                                 (!initialPage || state.anchor == null && !state.exactDestination)
                         }
                         val requested = state.scrollToMessage
@@ -754,8 +754,11 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                             }
                         }
                         LaunchedEffect(state.messages.map { it.id }, state.messages.lastOrNull(), requested, state.followingLatest,
-                            compactLatest, keyboardBottom, viewportSize, overlayMode, pinsOpen, leadingItems) {
+                            state.hasLater, compactLatest, keyboardBottom, viewportSize, overlayMode, pinsOpen, leadingItems) {
                             if (overlayMode != null || pinsOpen) return@LaunchedEffect
+                            // The old historical page can still be on screen while the newest page loads.
+                            if (compactLatest != null && state.followingLatest && state.hasLater && requested == null)
+                                return@LaunchedEffect
                             val requestedIndex = state.messages.indexOfFirst { it.id == requested?.id }
                             suspend fun showLatestBody(id: String) {
                                 messageBody.bringIntoView()
@@ -792,7 +795,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 }
                                 finally { autoScrolling = false }
                                 initialPage = false
-                                if (automaticBody != null) return@LaunchedEffect
+                                if (automaticBody != null && latestBodyView?.holding == true) return@LaunchedEffect
                             } else if (state.messages.isNotEmpty() && state.followingLatest && !holdLatestBody) {
                                 // A replaced automatic animation may still be unwinding.
                                 // Keep the follow request until idle; a deliberate scroll
@@ -807,7 +810,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                         showLatestBody(automaticBody)
                                     }
                                 } finally { autoScrolling = false }
-                                if (automaticBody != null) return@LaunchedEffect
+                                if (automaticBody != null && latestBodyView?.holding == true) return@LaunchedEffect
                             }
                             if (state.messages.isNotEmpty() && latestFollowing && !holdLatestBody) {
                                 // Reaction chips can still be expanding after a message
@@ -905,7 +908,10 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         if ((state.hasLater || !state.followingLatest && !state.exactDestination) && !compactTyping) {
                             val newerActivity = stringResource(R.string.spaces_newer_messages_available)
                             val latestMessages = stringResource(R.string.spaces_latest_messages)
-                            OutlinedButton(onClick = account::latestMessages,
+                            OutlinedButton(onClick = {
+                                if (compactLatest != null) latestBodyView = null
+                                account.latestMessages()
+                            },
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen).heightIn(min = 48.dp)
                                     .semantics { if (state.hasLater) stateDescription = newerActivity }) {
                                 Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
