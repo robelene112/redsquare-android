@@ -188,7 +188,9 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
     var publicCopied by remember { mutableStateOf(false) }
     var publicShareFailed by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val configuration = LocalConfiguration.current
+    val screenHeight = configuration.screenHeightDp.dp
+    val largeTextInNarrowWindow = configuration.screenWidthDp <= 360 && configuration.fontScale >= 1.5f
     val compactConfiguration = screenHeight <= 480.dp ||
         screenHeight <= 700.dp && LocalDensity.current.fontScale >= 1.5f
     var invitationText by remember { mutableStateOf("") }
@@ -451,16 +453,16 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
             // ahead of the inset signal. Compare to the actual configuration
             // so a short landscape or split-screen window keeps navigation.
             val keyboardInLayout = imeVisible || (shortWindow && screenHeight - height >= 96.dp)
-            val compactReading = compactConfiguration || shortWindow
+            val compactReading = compactConfiguration || shortWindow || largeTextInNarrowWindow
             val compactTyping = state.selected != null && keyboardInLayout && height < 290.dp
             val showsChannel = !channelAccessOpen && !membersOpen && !reportsOpen && !searchOpen
             val visibleRoom = if (showsChannel && !state.loadingChannel && selected != null &&
                 channel?.profile?.kind == SpaceChannelKind.VOICE) SpacesAccount.Target(selected.id, channel.id) else null
             val compactRoom = visibleRoom != null && shortWindow
             val channelKind = channel?.profile?.kind
-            // In a short reading window the separate status strip can leave
-            // room for the bottom of a message without its body.
-            val compactConversation = shortWindow && showsChannel && selected != null &&
+            // The status strip competes with the conversation in short windows
+            // and when large text wraps in a narrow portrait window.
+            val compactConversation = (shortWindow || largeTextInNarrowWindow) && showsChannel && selected != null &&
                 (channelKind == SpaceChannelKind.CHAT || channelKind == SpaceChannelKind.ANNOUNCEMENT)
             val compactHeader = compactRoom || compactConversation
             chrome(keyboardInLayout, visibleRoom, compactHeader)

@@ -554,7 +554,7 @@ class SpacesCatchUpJourneyTest {
         val observations = evidence.resolve(viewportId).apply { mkdir() }
         val config = request("config")
         prepareWallet(config)
-        val previewManifest = if (viewportId == "V02" || viewportId == "V03")
+        val previewManifest = if (viewportId in setOf("V01", "V02", "V03"))
             "http://127.0.0.1:${argument("spacesControlPort")}/latest.json" else null
         launch(config.get("link").asString, previewManifest = previewManifest).use { activity ->
             withFailureCapture({ captureNativeScreen(observations.resolve("failure.png")) }) {
@@ -600,9 +600,19 @@ class SpacesCatchUpJourneyTest {
                 val button = ui.onNode(switcher)
                 val acceptedMessage = "Separate proof conversation"
                 val wholeMessage = wholeMessageInViewport(acceptedMessage)
-                ui.waitUntil(25_000) {
-                    button.isDisplayed() && button.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription) == "General" &&
-                        wholeMessage()
+                try {
+                    ui.waitUntil(25_000) {
+                        button.isDisplayed() && button.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription) == "General" &&
+                            wholeMessage()
+                    }
+                } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+                    val body = ui.onNodeWithText(acceptedMessage)
+                    val viewport = ui.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText(acceptedMessage)))
+                    observations.resolve("reading-bounds.txt").writeText(listOf(button, body, viewport).joinToString("\n") { node ->
+                        runCatching { "displayed=${node.isDisplayed()} bounds=${node.getUnclippedBoundsInRoot()}" }
+                            .getOrElse { it.message.orEmpty() }
+                    })
+                    throw failure
                 }
                 assertTarget(switcher)
                 assertTarget(hasText("Back to your communities") and hasClickAction() and
@@ -613,7 +623,8 @@ class SpacesCatchUpJourneyTest {
                     checkCompactBetaUpdate()
                     checked.addProperty("compactBetaReviewPage", PreviewUpdates.REVIEW_PAGE)
                 }
-                if (expectedLandscape && checked.get("heightDp").asInt <= nl.davidengelen.redsquare.spaces.SHORT_SPACES_WINDOW_DP) {
+                if (viewportId == "V01" || expectedLandscape &&
+                    checked.get("heightDp").asInt <= nl.davidengelen.redsquare.spaces.SHORT_SPACES_WINDOW_DP) {
                     val details = hasText(context.getString(R.string.connection_details)) and hasClickAction()
                     val message = ui.onNodeWithText(acceptedMessage)
                     val readingBounds = message.getUnclippedBoundsInRoot()
