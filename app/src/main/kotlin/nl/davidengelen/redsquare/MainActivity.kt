@@ -686,6 +686,26 @@ class MainActivity : ComponentActivity() {
                 storeUris.value = null
             }
             RedSquareTheme(this@MainActivity, appearance) {
+                val keyboardVisible = nl.davidengelen.redsquare.ui.keyboardOccupiesWindow()
+                val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+                val shortWindow = when (module) {
+                    AppModule.SPACES -> keyboardVisible && screenHeight < nl.davidengelen.redsquare.spaces.SHORT_SPACES_WINDOW_DP
+                    AppModule.RED_SQUARE -> nl.davidengelen.redsquare.feed.compactPostWindow()
+                    else -> false
+                }
+                val contentBounds = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(vertical = if (shortWindow) 0.dp else 4.dp)
+                // The exact-link status can draw while the normal app shell remains unmounted.
+                if (openingInitialSpace && !failed && (!backendReady || backend != null)) {
+                    Surface(Modifier.fillMaxSize()) {
+                        Column(contentBounds) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(stringResource(R.string.spaces_destination_opening))
+                            }
+                        }
+                    }
+                    return@RedSquareTheme
+                }
                 nl.davidengelen.redsquare.feed.ProfileAvatarScope(wallet, backend,
                     backend?.let { FeedEndpoints.fromIntent(intent, it) }) {
                 CompositionLocalProvider(LocalTalkLaunch provides launchTalk, LocalPublishingAgreement provides publishingAgreement,
@@ -720,7 +740,6 @@ class MainActivity : ComponentActivity() {
                 // safeDrawing remains the sole IME/system-inset owner. Secondary
                 // chrome returns when typing ends without dismissing any reminders.
                 val nodeBlock = rememberNodeBlocks(visibleBackend, intent)
-                val keyboardVisible = nl.davidengelen.redsquare.ui.keyboardOccupiesWindow()
                 val featureUnobstructed = receivedFilesScope == null && !settingsOpen && !connectionDetailsOpen && !policiesOpen &&
                     !publishingAgreement.open && !personalControlsOpen && !usernameOpen &&
                     !walletOpen && !walletBalanceOpen && !walletTransferOpen && !recoveryGuideOpen &&
@@ -816,19 +835,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     val chrome: @Composable (Boolean) -> Unit = { isHome -> renderChrome(isHome, false, null, false, false) }
-                    val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
-                    val shortWindow = when (module) {
-                        AppModule.SPACES -> keyboardVisible && screenHeight < nl.davidengelen.redsquare.spaces.SHORT_SPACES_WINDOW_DP
-                        AppModule.RED_SQUARE -> nl.davidengelen.redsquare.feed.compactPostWindow()
-                        else -> false
-                    }
-                    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(vertical = if (shortWindow) 0.dp else 4.dp)) {
-                        if (openingInitialSpace && !failed && (!backendReady || backend != null)) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(stringResource(R.string.spaces_destination_opening))
-                            }
-                        } else if (usernameOpen && wallet != null && backend != null) {
+                    Column(contentBounds) {
+                        if (usernameOpen && wallet != null && backend != null) {
                             chrome(false)
                             key(wallet!!.publicKey, backend) {
                                 CompositionLocalProvider(LocalPostNavigation provides postNavigation) {
