@@ -232,7 +232,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                             privateChannelAccessSupported = "spaces-private-channel-access-v1" in services,
                             privateChannelEditSupported = "spaces-private-channel-edit-v1" in services) }
                         val current = requireNotNull(client)
-                        flushUrgent(current)
+                        flushUrgent(current, mutable.value.target())
                         current to ("spaces-unread-v1" in services)
                     }
                     network.withLock {
@@ -245,10 +245,12 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                                 // Flush it before asking the node for access. A
                                 // private invitation still needs reads for Welcome.
                                 if (!selected.joined && selected.pending && !selected.membershipRequested) return@let
-                                flushUrgent(current)
+                                flushUrgent(current, target)
                                 trace("refresh selected=${target.space.take(10)} channel=${target.channel.take(10)} start")
-                                current.refresh(target.space, channel = target.channel, from = if (target.thread == null) windowFrom(target) else null)
-                                flushUrgent(current)
+                                current.refresh(target.space, channel = target.channel,
+                                    from = if (target.thread == null) windowFrom(target) else null,
+                                    beforeHistory = { flushUrgent(current, target) })
+                                flushUrgent(current, target)
                                 current.parent(target)?.let { current.refreshThread(target.space, it, target.channel, windowFrom(target)) }
                                 if (unreadSupported && selected.joined) current.attention(target.space, target.channel)
                                 trace("refresh selected=${target.space.take(10)} channel=${target.channel.take(10)} complete")
@@ -468,17 +470,25 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         notificationCursor = candidates.next
     }
 
-    private suspend fun flushUrgent(current: SpaceClient) {
+    private suspend fun flushUrgent(current: SpaceClient, visibleTarget: Target? = null) {
+        var flushedVisible = false
         for (space in urgentOutbox.toList()) if (urgentOutbox.remove(space)) {
-            try { current.flush(space) }
+            try {
+                current.flush(space)
+                if (visibleTarget?.space == space) flushedVisible = true
+            }
             catch (failure: Exception) { urgentOutbox.add(space); throw failure }
         }
+        if (flushedVisible) publish(includeCommunities = canRefreshCommunityList(), expectedTarget = visibleTarget)
     }
 
-    private suspend fun publish(includeCommunities: Boolean = true) = localAccess.withLock { traceLocalWork("publish") {
+    private suspend fun publish(includeCommunities: Boolean = true, expectedTarget: Target? = null) =
+        localAccess.withLock { traceLocalWork("publish") {
         val current = client ?: return@withLock
         val before = mutable.value
         val target = before.target()
+        if (expectedTarget != null && (target != expectedTarget || before.loadingChannel || before.projectingDestination))
+            return@withLock
         val visit = destinationVisit?.takeIf { it.target == target }
         val deniedDestination = visit != null && !current.destinationAccessAllowed(visit.address)
         val projection = current.presentation(target?.space, target?.channel, target?.let(::windowFrom), target?.let { current.parent(it) },
@@ -504,6 +514,8 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         synchronized(managementChanges) {
             val changes = managementProjection(current, target)
             mutable.update { previous ->
+                if (expectedTarget != null && (previous.target() != expectedTarget || previous.loadingChannel || previous.projectingDestination))
+                    return@update previous
                 val updated = previous.copy(communities = if (includeCommunities) communities else previous.communities,
                     communityListLoaded = includeCommunities || previous.communityListLoaded,
                     profiles = if (includeCommunities) profiles else previous.profiles + profiles)

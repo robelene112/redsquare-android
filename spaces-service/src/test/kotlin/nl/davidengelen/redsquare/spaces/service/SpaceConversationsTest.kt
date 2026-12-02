@@ -22,6 +22,38 @@ class SpaceConversationsTest {
     private val clock = Clock.fixed(Instant.ofEpochMilli(1_700_000_000_000), ZoneOffset.UTC)
     private fun wallet(value: Int) = SaitoWallet.fromPrivateKey(value.toString().padStart(64, '0'))
 
+    @Test fun anInteractiveSendCanBeAcceptedBeforeReadingMessageHistory() = runBlocking<Unit> {
+        val owner = wallet(1)
+        val service = wallet(2)
+        SpacesServiceStore(files.newFolder("interactive-send-service").toPath(), service, clock).use { remote ->
+            SqliteClientFixture(files.newFile("interactive-send-author.sqlite").absolutePath).use { local ->
+                val requests = mutableListOf<String>()
+                val author = SpaceClient(owner, "fixture-node", service.publicKey, local, clock) { tx ->
+                    val envelope = tx.envelope()
+                    val body = SaitoEnvelope.decode(envelope).body
+                    if (body.get("request")?.asString == "read") requests.add(body.getAsJsonObject("scope").get("stream").asString)
+                    if (body.get("content_kind")?.asString == "message") requests.add(tx.id)
+                    remote.exchange(envelope)
+                }
+                val space = author.create(SpaceProfile("Interactive sending", visibility = SpaceVisibility.PUBLIC))
+                author.flush(space)
+                author.refresh(space)
+                requests.clear()
+                var delivered: String? = null
+                author.refresh(space, beforeHistory = {
+                    assertEquals(listOf("control"), requests)
+                    val original = author.send(space, "Queued while checking the conversation")
+                    author.flush(space)
+                    assertFalse(requireNotNull(author.message(space, original)).pending)
+                    delivered = original
+                })
+                val original = requireNotNull(delivered)
+                assertEquals(listOf("control", original, "messages"), requests.take(3))
+                assertEquals(original, author.timeline(space).single().id)
+            }
+        }
+    }
+
     @Test(timeout = 45_000) fun anAnchoredLargeWindowRefreshesEveryVisibleEditAcrossByteLimitedPages() = runBlocking<Unit> {
         val owner = wallet(1); val service = wallet(2); val member = wallet(3)
         SpacesServiceStore(files.newFolder("large-anchor-service").toPath(), service, clock).use { remote ->

@@ -3669,7 +3669,8 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
         return start
     }
 
-    suspend fun refresh(space: String, channel: String? = null, from: Long? = null) {
+    suspend fun refresh(space: String, channel: String? = null, from: Long? = null,
+        beforeHistory: suspend () -> Unit = {}) {
         require(from == null || from >= 0)
         val targetChannel = store.transaction { owned(); val current = state(space); channel ?: selectedChannel(current) }
         try { syncControls(space) }
@@ -3684,6 +3685,9 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
                     prepareChannelJoin(space, state, journal.snapshot, channel)
             }
         }
+        // The current controls are saved, and the history cursor has not
+        // been sampled yet. An interactive drain can safely use this point.
+        beforeHistory()
         val currentChannel = store.transaction { requireNotNull(journal(space).snapshot.channels[targetChannel]) }
         val before = store.transaction { channelState(space, targetChannel) }
         val archiveOnly = before.get("archive_only")?.asBoolean == true && before.get("joined")?.asBoolean != true
