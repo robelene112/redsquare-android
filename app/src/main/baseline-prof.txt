@@ -1716,7 +1716,7 @@ SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->$r8$lambda$xKye3Rso4AVB2JaG
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->$r8$lambda$zc7GgKNr5ud5ZRGM0MBR3hw_YRQ()Landroidx/compose/runtime/MutableState;
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->$r8$lambda$zs6JIeIHEhXN_4fPIvIEEl0Cmv4()Lnl/davidengelen/redsquare/spaces/SpaceChannelCreatorState;
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;-><clinit>()V
-SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->AvailabilityNotice(Lnl/davidengelen/redsquare/spaces/SpacesAccount$Availability;ZLkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)V
+SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->AvailabilityNotice(Lnl/davidengelen/redsquare/spaces/SpacesAccount$Availability;Landroidx/compose/runtime/State;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)V
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->EarlierSpaceMessages(Lkotlin/jvm/functions/Function0;ZLandroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;I)V
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->InvitationSheet$lambda$393(Landroidx/compose/runtime/MutableState;Z)V
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->InvitationSheet$lambda$399(Landroidx/compose/runtime/MutableState;Z)V
@@ -1834,7 +1834,7 @@ SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->SpacesScreen$lambda$97(Land
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->SpacesScreen$lambda$99(Landroidx/compose/runtime/MutableState;)Z
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->SpacesViewport(Lkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;I)V
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->ThreadReplyButton(JLkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)V
-SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->access$AvailabilityNotice(Lnl/davidengelen/redsquare/spaces/SpacesAccount$Availability;ZLkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)V
+SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->access$AvailabilityNotice(Lnl/davidengelen/redsquare/spaces/SpacesAccount$Availability;Landroidx/compose/runtime/State;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)V
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->access$EarlierSpaceMessages(Lkotlin/jvm/functions/Function0;ZLandroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;I)V
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->access$InvitationSheet$lambda$393(Landroidx/compose/runtime/MutableState;Z)V
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt;->access$InvitationSheet$lambda$399(Landroidx/compose/runtime/MutableState;Z)V

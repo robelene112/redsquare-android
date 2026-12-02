@@ -112,7 +112,15 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
     val initialInvitation = externalDestination?.link ?: invitation
     val coldStartDestination = externalDestination?.cold == true
     val fromNotification = externalDestination?.fromNotification == true
-    val sharedState by account.state.collectAsState()
+    val observed = account.state.collectAsState()
+    val refreshing = remember(observed) { derivedStateOf { observed.value.refreshing } }
+    // A routine refresh keeps its own indicators current without restarting the loaded conversation.
+    val sharedState by remember(observed) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val current = observed.value
+            if (current.refreshing) current.copy(refreshing = false) else current
+        }
+    }
     val communities = remember(sharedState.communities) { sharedState.communities.filter { it.protectedChat == null } }
     val state = sharedState.copy(communities = communities)
     val scope = rememberCoroutineScope()
@@ -491,14 +499,14 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                     })
             }
             else if (state.selected == null) routeStates.SaveableStateProvider("$routeScope/overview/${tab.name}") {
-                SpacesOverview(account, state, tab, { choose(it) }, { createOpen = true },
+                SpacesOverview(account, state.copy(refreshing = refreshing.value), tab, { choose(it) }, { createOpen = true },
                     { clearInvitationReview(); joinOpen = true }, onActivity = { group ->
                         leaveExternalDestination()
                         val link = group.target.link()
                         activityLink = link; activityGroup = group
                         publicReference = link
                         account.openDestinationLink(link, group)
-                    }, modifier = Modifier.weight(1f)) { AvailabilityNotice(state.availability, state.refreshing, account::refresh) }
+                    }, modifier = Modifier.weight(1f)) { AvailabilityNotice(state.availability, refreshing, account::refresh) }
             } else {
                 val title = channel?.profile?.name ?: stringResource(
                     if (selected?.articleReadDenied == true) R.string.spaces_kind_article else R.string.spaces_kind_chat)
@@ -531,7 +539,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                     FrameIconButton(R.drawable.ic_info, stringResource(R.string.spaces_information), enabled = !state.destinationReadDenied) { focusManager.clearFocus(); keyboardController?.hide(); informationOpen = true }
                 }
                 if (!compactTyping) Column(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AvailabilityNotice(state.availability, state.refreshing, account::refresh)
+                    AvailabilityNotice(state.availability, refreshing, account::refresh)
                     if (state.savedDestination || state.availability == SpacesAccount.Availability.OFFLINE && state.contentLoaded) {
                         val checked = state.savedHistoryCheckedAt
                         val detail = if (checked == null) stringResource(R.string.spaces_destination_saved) else
@@ -592,9 +600,9 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                             AccessNotice(SpaceClient.ReadProblem.UNAVAILABLE)
                         }
                     } else if (channel?.profile?.kind == SpaceChannelKind.ARTICLE) {
-                        SpaceArticleChannel(account, state, channel, Modifier.weight(1f), articleEditorGuard::set)
+                        SpaceArticleChannel(account, state.copy(refreshing = refreshing.value), channel, Modifier.weight(1f), articleEditorGuard::set)
                     } else if (channel?.profile?.kind == SpaceChannelKind.FILE) {
-                        SpaceFileChannel(account, state, channel, Modifier.weight(1f))
+                        SpaceFileChannel(account, state.copy(refreshing = refreshing.value), channel, Modifier.weight(1f))
                     } else if (channel?.profile?.kind == SpaceChannelKind.VOICE) {
                         SpaceRoomChannel(account, state, channel, onBrowse = { choose(null) }, modifier = Modifier.weight(1f),
                             compact = compactRoom)
@@ -859,7 +867,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         val inThread = threadParent != null
                         val rowTextStyles = rememberMessageRowTextStyles()
                         if (state.messages.isEmpty() && !state.contentLoaded) Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().padding(AppSpacing.screen), contentAlignment = Alignment.Center) {
-                            if (state.refreshing) CircularProgressIndicator(Modifier.size(28.dp))
+                            if (refreshing.value) CircularProgressIndicator(Modifier.size(28.dp))
                             else Text(stringResource(R.string.spaces_history_not_loaded), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else if (state.messages.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth().padding(AppSpacing.screen), contentAlignment = Alignment.Center) {
                             Text(stringResource(if (state.hasEarlier) R.string.spaces_no_recent_messages else R.string.spaces_no_messages),
@@ -1309,10 +1317,11 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                 channelEditor.open = false; channelEditorPending = true
                 informationOpen = false
             } }
-            SpaceVisibilityControls(account, state)
+            val managementState = state.copy(refreshing = refreshing.value)
+            SpaceVisibilityControls(account, managementState)
             SpaceOwnershipOfferControls(account, state)
             SpaceLeaveControls(account, state)
-            SpaceDissolutionControls(account, state)
+            SpaceDissolutionControls(account, managementState)
             SpaceManagementProblem(state.problem, account::clearProblem, scrollIntoView = true)
         }
     }
@@ -1890,7 +1899,7 @@ private val ReactionFooterMeasure = MeasurePolicy { measurables, constraints ->
         })
 }
 
-@Composable private fun AvailabilityNotice(availability: SpacesAccount.Availability, refreshing: Boolean, retry: () -> Unit) {
+@Composable private fun AvailabilityNotice(availability: SpacesAccount.Availability, refreshing: State<Boolean>, retry: () -> Unit) {
     val label = when (availability) {
         SpacesAccount.Availability.ONLINE -> null
         SpacesAccount.Availability.CHECKING -> R.string.spaces_checking
@@ -1907,7 +1916,7 @@ private val ReactionFooterMeasure = MeasurePolicy { measurables, constraints ->
                 label?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (availability != SpacesAccount.Availability.CHECKING && availability != SpacesAccount.Availability.STORAGE_UNAVAILABLE)
-                    TextButton(onClick = retry, enabled = !refreshing) { Text(stringResource(R.string.spaces_retry)) }
+                    TextButton(onClick = retry, enabled = !refreshing.value) { Text(stringResource(R.string.spaces_retry)) }
             }
         }
     }
