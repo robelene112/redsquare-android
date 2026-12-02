@@ -394,23 +394,31 @@ def measure(adb, evidence, package, endpoint, endpoints, manifest, contract, ref
 
     def view(name, until, seconds=45):
         deadline = time.monotonic() + seconds
-        while True:
+        malformed = False
+        parsed = False
+        while time.monotonic() < deadline:
             raw = fresh_hierarchy(adb, '/sdcard/spaces-scale-view.xml', evidence / f'{name}.xml')
             if raw is not None:
                 try:
                     document = ElementTree.fromstring(raw)
                 except ElementTree.ParseError as failure:
                     # Android can return a partial dump while changing windows.
+                    malformed = True
                     (evidence / f'{name}-malformed.xml').write_bytes(raw)
                     (evidence / f'{name}-malformed.txt').write_text(str(failure) + '\n')
                 else:
+                    parsed = True
                     nodes = [n for n in document.iter('node') if n.get('package') == package]
                     result = until(nodes)
-                    if result is not None:
+                    if result is not None and time.monotonic() < deadline:
                         return result
-            if time.monotonic() >= deadline:
-                raise RuntimeError(f'Expected native state was absent in {name}')
-            time.sleep(.15)
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                time.sleep(min(.15, remaining))
+        detail = f' See {name}-malformed.txt for a partial Android snapshot.' if malformed else ''
+        if malformed and not parsed:
+            raise RuntimeError(f'Android returned no complete hierarchy for {name}.{detail}')
+        raise RuntimeError(f'Expected native state was not observed in {name}.{detail}')
 
     def label(node):
         return node.get('text') or node.get('content-desc') or ''
