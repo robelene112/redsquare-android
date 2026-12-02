@@ -476,7 +476,7 @@ class SpacesJourneyTest {
                 reply.has("id") && rowAction(replyText, "Message actions").isDisplayed()
             }
             pin(replyText)
-            val pinnedReply = ui.onNodeWithText(replyText)
+            val pinnedReply = ui.onNode(hasText(replyText) and hasAnyAncestor(hasTestTag("spaces-message")))
             fun replyFullyVisible() = pinnedReply.isDisplayed() &&
                 pinnedReply.fetchSemanticsNode().let { it.boundsInRoot.height >= it.size.height }
             ui.waitUntil(15_000) {
@@ -489,7 +489,10 @@ class SpacesJourneyTest {
             ui.waitUntil(5_000) { ui.onNode(hasText(replyText) and hasAnyAncestor(isDialog())).isDisplayed() }
             capture("pins-02-root-and-thread-list")
             ui.onNode(hasText("Open reply in thread") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
-            ui.waitUntil(10_000) { replyFullyVisible() && ui.onNodeWithText(threadDraft).isDisplayed() }
+            ui.waitUntil(10_000) {
+                ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() &&
+                    replyFullyVisible() && ui.onNodeWithText(threadDraft).isDisplayed()
+            }
             capture("pins-03-exact-thread-draft", replyText)
             ui.onNode(hasText("Back to channel") and hasClickAction()).performClick()
             ui.waitUntil(10_000) { ui.onNodeWithText(channelDraft).isDisplayed() }
