@@ -43,6 +43,7 @@ import nl.davidengelen.redsquare.feed.LocalPostNavigation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.MeasurePolicy
@@ -839,7 +840,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         } else if (state.messages.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth().padding(AppSpacing.screen), contentAlignment = Alignment.Center) {
                             Text(stringResource(if (state.hasEarlier) R.string.spaces_no_recent_messages else R.string.spaces_no_messages),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else LazyColumn(Modifier.weight(1f).fillMaxWidth().layoutBounds(conversationBounds).then(
+                        } else LazyColumn(Modifier.weight(1f).fillMaxWidth().graphicsLayer().layoutBounds(conversationBounds).then(
                             if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE)
                                 SpacesScaleMeasurement.viewportModifier(list) else Modifier), state = list,
                             contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = 8.dp),
