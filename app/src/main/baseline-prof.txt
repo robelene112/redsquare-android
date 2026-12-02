@@ -17,8 +17,8 @@ HPLnl/davidengelen/redsquare/spaces/SpaceMessageAttention$Companion;->mentions$c
 HPLnl/davidengelen/redsquare/spaces/SpacePresentationStore$SnapshotRows;->put(Ljava/lang/String;[B)V
 HPLnl/davidengelen/redsquare/spaces/SpacesAccount;->readingPosition(Ljava/lang/String;Ljava/lang/String;ZLnl/davidengelen/redsquare/spaces/SpaceClient$ReadingAnchor;Ljava/lang/String;Z)V
 HSPLnl/davidengelen/redsquare/MainActivity$onCreate$1;->invoke(Landroidx/compose/runtime/Composer;I)V
-HSPLnl/davidengelen/redsquare/feed/GeneratedProfilePictureKt;->GeneratedProfilePicture$lambda$5$lambda$4(Lnl/davidengelen/redsquare/saito/SaitoIdenticon;Landroidx/compose/ui/graphics/drawscope/DrawScope;)Lkotlin/Unit;
-HSPLnl/davidengelen/redsquare/feed/ProfileAvatarsKt;->ProfileAvatar(Ljava/lang/String;Landroidx/compose/ui/Modifier;Lnl/davidengelen/redsquare/saito/SaitoProfile;ZZLandroidx/compose/runtime/Composer;II)V
+HSPLnl/davidengelen/redsquare/feed/GeneratedProfilePictureKt;->GeneratedProfilePicture(Ljava/lang/String;Landroidx/compose/ui/Modifier;ZLandroidx/compose/runtime/Composer;II)V
+HSPLnl/davidengelen/redsquare/feed/ProfileAvatarsKt;->ProfileAvatar(Ljava/lang/String;Landroidx/compose/ui/Modifier;Lnl/davidengelen/redsquare/saito/SaitoProfile;ZZZZLandroidx/compose/runtime/Composer;II)V
 HSPLnl/davidengelen/redsquare/registry/RegisteredIdentities;->discoverSelected(Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 HSPLnl/davidengelen/redsquare/saito/Base58;->decode(Ljava/lang/String;)[B
 HSPLnl/davidengelen/redsquare/saito/Base58;->encode([B)Ljava/lang/String;
