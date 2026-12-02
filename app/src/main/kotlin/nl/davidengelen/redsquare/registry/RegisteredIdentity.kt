@@ -84,6 +84,7 @@ private class RegisteredIdentities(
     private val directoryInFlight = mutableSetOf<String>()
     private val directoryPending = Channel<String>(Channel.UNLIMITED)
     private val visible = mutableMapOf<String, Int>()
+    private val validatedKeys = LinkedHashSet<String>()
     private val directoryRetry = VisibleNameRetry(scope, { it in visible && it !in labels }, ::requestDirectory)
     private val selectedRetry = VisibleNameRetry(scope, { it in visible && it !in labels }, ::request)
     private val displayStores = buildMap {
@@ -112,7 +113,12 @@ private class RegisteredIdentities(
             if (labels[publicKey]?.saveError == true) request(publicKey)
             return
         }
-        if (!SaitoWallet.isPublicKey(publicKey)) return
+        if (publicKey !in validatedKeys) {
+            if (!SaitoWallet.isPublicKey(publicKey)) return
+            // Returning to a read row can reuse the canonical curve-point check.
+            validatedKeys.add(publicKey)
+            if (validatedKeys.size > 128) validatedKeys.remove(validatedKeys.first())
+        }
         visible[publicKey] = 1
         request(publicKey)
     }
@@ -148,7 +154,7 @@ private class RegisteredIdentities(
         saved.forEach { (key, label) -> if (key !in labels) labels[key] = label }
     }
 
-    // Called only for a key validated at its first retain.
+    // Called only after retaining a validated key.
     private fun request(publicKey: String) {
         // A newly mounted view can retry a failed save. Other repeated rows share one result.
         if (labels[publicKey]?.saveError == false || !inFlight.add(publicKey)) return
