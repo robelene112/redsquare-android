@@ -778,7 +778,6 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 updateVisibleAuthors(emptyMap())
                                 account.conversationScrolling(target, false)
                             }.collect { viewport ->
-                                updateVisibleAuthors(viewport.authors)
                                 val moving = viewport.scrolling && !viewport.automatic
                                 if (moving != foregroundScroll) {
                                     foregroundScroll = moving
@@ -802,6 +801,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                         lastRead = position; account.markRead(selected.id, selected.channel, position, target.thread)
                                     } }
                                 }
+                                updateVisibleAuthors(viewport.authors)
                             }
                         }
                         LaunchedEffect(messageIds, messages.lastOrNull(), requested, state.followingLatest,
