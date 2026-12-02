@@ -1061,16 +1061,33 @@ fileshare_notification_command() {
 verify_fileshare_case() {
     local case_class=$1 case_prefix=$2 mode=${3:-ordinary} case_exit=0 restore_exit=0
     local notification_log="$evidence/$case_prefix-notification-commands.log"
-    local old_notification_permission old_notification_op permission_output app_op_output
+    local old_notification_permission old_notification_op app_op_output
     if [[ "$TEST_DEVICE_API" != 29 ]]; then
-        permission_output=$(fileshare_notification_command "$notification_log" read-permission \
-            dumpsys package nl.davidengelen.redsquare.dev) || return $?
+        local permission_snapshot="$evidence/$case_prefix-notification-permission-before.txt"
+        fileshare_notification_command "$notification_log" read-permission \
+            dumpsys package nl.davidengelen.redsquare.dev > "$permission_snapshot" || return $?
         old_notification_permission=$(python3 -c '
 import re,sys
-granted = re.findall(r"^\s*android\.permission\.POST_NOTIFICATIONS: granted=(true|false)\b", sys.stdin.read(), re.M)
-if len(granted) != 1:
+dump = sys.stdin.read()
+package = re.search(r"^  Package \[nl\.davidengelen\.redsquare\.dev\] \([^\n]+\):\n((?:^ {4}[^\n]*\n)*)", dump, re.M)
+if not package:
+    raise SystemExit("Cannot identify the installed Fileshare package")
+requested = re.search(r"^    requested permissions:\n((?:^ {6}[^\n]*\n)*)", package[1], re.M)
+if not requested or "android.permission.POST_NOTIFICATIONS" not in requested[1].split():
+    raise SystemExit("The Fileshare package does not request notification permission")
+user = re.search(r"^    User 0:[^\n]*\binstalled=true\b[^\n]*\n((?:^ {6}[^\n]*\n)*)", package[1], re.M)
+if not user:
+    raise SystemExit("The Fileshare package is not installed for the test user")
+entries = re.findall(r"^        android\.permission\.POST_NOTIFICATIONS: ([^\n]+)", user[1], re.M)
+# A fresh install can omit an ungranted permission from the runtime state.
+if not entries:
+    print("denied")
+elif len(entries) == 1 and (grant := re.match(r"granted=(true|false)\b", entries[0])):
+    print("granted" if grant[1] == "true" else "denied")
+else:
     raise SystemExit("Cannot identify the original notification permission")
-print("granted" if granted[0] == "true" else "denied")' <<< "$permission_output" 2>> "$notification_log") || return $?
+' < "$permission_snapshot" 2>> "$notification_log") || return $?
+        printf 'original permission=%s\n' "$old_notification_permission" >> "$notification_log"
     fi
     app_op_output=$(fileshare_notification_command "$notification_log" read-app-op \
         appops get nl.davidengelen.redsquare.dev POST_NOTIFICATION) || return $?
