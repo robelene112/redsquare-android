@@ -397,16 +397,19 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
     data class Management(val archive: ArchiveChange? = null, val role: RoleChange? = null,
         val edit: ChannelEdit? = null, val creation: ChannelCreation? = null, val access: ChannelAccessChange? = null,
         val membership: MembershipChange? = null, val ownership: OwnershipChange? = null, val ownershipOffer: SpaceOwnershipOffer? = null, val category: CategoryChange? = null, val visibility: VisibilityChange? = null, val dissolution: DissolutionChange? = null)
+    data class ConversationDetails(val savedContentCheckedAt: Long?, val notificationPolicy: SpaceNotificationPolicy, val pins: PinStatus)
     data class Presentation(val communities: List<Community>, val profiles: Map<String, SpaceProfile>,
         val current: Community?, val channels: List<Channel>, val members: List<Member>, val bannedMembers: Set<String>,
         val window: HistoryWindow?, val messages: List<Message>, val draft: String, val anchor: ReadingAnchor?,
-        val invitation: Invitation?, val publicLink: String?, val listingIntent: Boolean?, val management: Management, val categories: List<Category> = emptyList(), val threadParent: Message? = null)
+        val invitation: Invitation?, val publicLink: String?, val listingIntent: Boolean?, val management: Management,
+        val categories: List<Category> = emptyList(), val threadParent: Message? = null,
+        val conversationDetails: ConversationDetails? = null)
 
     /** A bounded, coherent read for native rendering. It authenticates control
      * history once per scope instead of independently rebuilding it for every
      * visible property. No cached authority survives this transaction. */
     fun presentation(space: String? = null, channel: String? = null, from: Long? = null, thread: Message? = null,
-        includeCommunities: Boolean = true): Presentation = store.project {
+        includeCommunities: Boolean = true, includeConversationDetails: Boolean = false): Presentation = store.project {
         val communities = if (includeCommunities) communities() else emptyList()
         val profiles = communities.associate { it.id to profile(it.id) }.toMutableMap()
         val current = space?.let { community(it, channel) }
@@ -424,7 +427,11 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
             space?.let { if (parent == null) draft(it, selected) else threadDraft(it, parent, selected) }.orEmpty(),
             space?.let { if (parent == null) readingAnchor(it, selected) else threadReadingAnchor(it, parent, selected) },
             space?.let(::invitation), space?.takeIf { profiles[it]?.visibility == SpaceVisibility.PUBLIC && members.isNotEmpty() }?.let(::publicLink),
-            space?.let(::listingIntent), space?.let { management(it, selected) } ?: Management(), space?.let(::categories).orEmpty(), parent)
+            space?.let(::listingIntent), space?.let { management(it, selected) } ?: Management(), space?.let(::categories).orEmpty(), parent,
+            if (space != null && includeConversationDetails) {
+                val target = channel ?: requireNotNull(selected)
+                ConversationDetails(savedContentCheckedAt(space, target), notificationPolicy(space, target), pinStatus(space, target))
+            } else null)
     }
 
     /** Urgent delivery projects just its durable management results. */
