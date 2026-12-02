@@ -105,8 +105,8 @@ internal fun ObserveProfileAvatar(author: String) {
 @Composable
 private fun ObserveProfileAvatar(avatars: ProfileAvatars?, author: String, cachedOnly: Boolean) {
     DisposableEffect(avatars, author, cachedOnly) {
-        avatars?.show(author, !cachedOnly)
-        onDispose { avatars?.hide(author) }
+        val retained = avatars?.show(author, !cachedOnly) == true
+        onDispose { if (retained) avatars?.hide(author) }
     }
 }
 
@@ -124,11 +124,12 @@ internal class ProfileAvatars(private val context: Context, private val wallet: 
     private val images = mutableMapOf<String, Job>()
     private val order = LinkedHashSet<String>()
 
-    fun show(author: String, discover: Boolean) {
+    fun show(author: String, discover: Boolean): Boolean {
         val references = active[author]
-        if (references == null && (active.size >= 64 || !avatarAddress.matches(author))) return
+        if (references == null && (active.size >= 64 || !avatarAddress.matches(author))) return false
         active[author] = (references ?: 0) + 1
         request(author, discover)
+        return true
     }
     fun hide(author: String) { active[author]?.let { if (it <= 1) active.remove(author) else active[author] = it - 1 } }
     fun refresh() { active.keys.toList().forEach { request(it, true, true) } }
