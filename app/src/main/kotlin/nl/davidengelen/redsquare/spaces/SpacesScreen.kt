@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.LocalBackgroundTextMeasurementExecutor
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -99,6 +100,10 @@ import nl.davidengelen.redsquare.ui.FrameIconButton
 import nl.davidengelen.redsquare.ui.keyboardOccupiesWindow
 import java.text.DateFormat
 import java.util.Date
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.Executor
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 internal const val SHORT_SPACES_WINDOW_DP = 420
@@ -692,6 +697,18 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                             )
                         }
                         val conversationBounds = remember(list) { LayoutBoundsHolder() }
+                        val textMeasurement = remember(list) {
+                            ThreadPoolExecutor(1, 1, 1, TimeUnit.SECONDS, ArrayBlockingQueue(12),
+                                { worker ->
+                                    Thread({
+                                        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                                        worker.run()
+                                    }, "SpacesTextMeasure")
+                                }, ThreadPoolExecutor.DiscardOldestPolicy()).apply {
+                                allowCoreThreadTimeOut(true)
+                            }
+                        }
+                        DisposableEffect(textMeasurement) { onDispose { textMeasurement.shutdownNow() } }
                         var initialPage by remember { mutableStateOf(true) }
                         var latestBodyView by remember { mutableStateOf<LatestBodyView?>(null) }
                         val compactLatest = state.messages.lastOrNull()?.id?.takeIf {
@@ -853,6 +870,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 val showBody = message.id == (requestedBody ?: automaticBody)
                                 MessageRow(message, state.draft.isEmpty() && !state.working,
                                     viewportBounds = conversationBounds, list = list,
+                                    textMeasurement = textMeasurement,
                                     bodyModifier = if (showBody) Modifier.bringIntoViewRequester(messageBody) else Modifier,
                                     restore = { account.restoreUnsentDraft(message.id) },
                                     reply = if (accepted && threadParent == null && (!message.deleted || message.replyCount > 0))
@@ -1359,7 +1377,7 @@ private fun LazyListState.isMessageVisible(messageId: String): Boolean = Snapsho
 }
 
 @Composable private fun MessageRow(message: SpaceClient.Message, canRestore: Boolean, viewportBounds: LayoutBoundsHolder,
-    list: LazyListState, bodyModifier: Modifier, restore: () -> Unit,
+    list: LazyListState, textMeasurement: Executor, bodyModifier: Modifier, restore: () -> Unit,
     reply: (() -> Unit)?, canEdit: Boolean, canRemove: Boolean, canReport: Boolean, canCopyLink: Boolean, canCancel: Boolean, openOverlay: (MessageOverlay) -> Unit,
     cancelChange: ((String, (Boolean) -> Unit) -> Unit)?, react: ((String) -> Unit)?, savingReaction: String?, working: Boolean) {
     val savedEdit = message.change?.takeIf { it.kind == SpaceClient.MessageChangeKind.EDIT }?.text
@@ -1402,10 +1420,12 @@ private fun LazyListState.isMessageVisible(messageId: String): Boolean = Snapsho
                 if (canEdit || canRemove || canReport || canCopyLink || savedEdit != null || message.pinChange != null)
                     FrameIconButton(R.drawable.ic_more, stringResource(R.string.spaces_message_actions)) { openOverlay(MessageOverlay.ACTIONS) }
             }
-            Text(message.text ?: stringResource(if (message.deleted) R.string.spaces_message_deleted else if (message.missingKeys) R.string.spaces_missing_keys else R.string.spaces_message_unavailable),
-                modifier = if (message.deleted) measuredBody.testTag("spaces-deleted-${message.id}") else measuredBody,
-                style = if (message.deleted) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyLarge,
-                color = if (message.text != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            CompositionLocalProvider(LocalBackgroundTextMeasurementExecutor provides textMeasurement) {
+                Text(message.text ?: stringResource(if (message.deleted) R.string.spaces_message_deleted else if (message.missingKeys) R.string.spaces_missing_keys else R.string.spaces_message_unavailable),
+                    modifier = if (message.deleted) measuredBody.testTag("spaces-deleted-${message.id}") else measuredBody,
+                    style = if (message.deleted) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyLarge,
+                    color = if (message.text != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(if (message.cancelled) stringResource(R.string.spaces_send_cancelled)
                     else if (message.rejected) stringResource(R.string.spaces_not_sent)
