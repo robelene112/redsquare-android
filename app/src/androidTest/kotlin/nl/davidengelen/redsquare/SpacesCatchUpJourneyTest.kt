@@ -432,20 +432,23 @@ class SpacesCatchUpJourneyTest {
             ui.onNodeWithText("Unrelated proof reply").assertDoesNotExist()
         }
         request("hold-destination")
-        launch(link).use {
-            withFailureCapture({ capture("cold-exact-failure") }) {
-                val held = awaitHeldDestination()
-                assertTrue(device.pressHome())
-                assertTrue(device.wait(Until.gone(By.pkg(context.packageName).depth(0)), 5_000))
-                assertTrue(request("release-destination").get("released").asBoolean)
-                device.executeShellCommand("am start -W --activity-single-top -n ${context.packageName}/${MainActivity::class.java.name}")
-                assertExactReply()
-                ui.onNodeWithText(context.getString(R.string.spaces_destination_saved)).assertDoesNotExist()
-                ui.onNodeWithText("Showing saved history.", substring = true).assertDoesNotExist()
-                observed.addProperty("heldReadResumedAfterHome", held)
-                capture("cold-exact-reply")
+        val opening = recordNativeTransition(File(evidence, "cold-exact-opening.mp4"), recordingSeconds = 5) {
+            launch(link).use {
+                withFailureCapture({ capture("cold-exact-failure") }) {
+                    val held = awaitHeldDestination()
+                    assertTrue(device.pressHome())
+                    assertTrue(device.wait(Until.gone(By.pkg(context.packageName).depth(0)), 5_000))
+                    assertTrue(request("release-destination").get("released").asBoolean)
+                    device.executeShellCommand("am start -W --activity-single-top -n ${context.packageName}/${MainActivity::class.java.name}")
+                    assertExactReply()
+                    ui.onNodeWithText(context.getString(R.string.spaces_destination_saved)).assertDoesNotExist()
+                    ui.onNodeWithText("Showing saved history.", substring = true).assertDoesNotExist()
+                    observed.addProperty("heldReadResumedAfterHome", held)
+                    capture("cold-exact-reply")
+                }
             }
         }
+        File(evidence, "cold-exact-opening-observation.json").writeText(opening.toString())
         val owner = config.get("nativeWallet").asString
         request("hold-destination")
         launch(link, owner, SaitoBackend.OWNER).use { scenario ->
