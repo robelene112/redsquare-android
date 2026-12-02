@@ -451,7 +451,8 @@ class GroupPushWorkPreviewTest {
                 assertNotNull(device.wait(Until.findObject(By.text("New message")), 10_000))
                 capture("generic-alert")
                 val card = visibleNotificationCard(device, "New message", 5_000)
-                card.swipe(Direction.RIGHT, 1.0f)
+                // Give a busy emulator time to dispatch the full native swipe.
+                card.swipe(Direction.RIGHT, 1.0f, 1_000)
                 assertTrue(device.wait(Until.gone(By.text("New message")), 5_000))
                 val dismissedBy = SystemClock.elapsedRealtime() + 5_000
                 while (manager.activeNotifications.any { it.tag == tag } && SystemClock.elapsedRealtime() < dismissedBy)
