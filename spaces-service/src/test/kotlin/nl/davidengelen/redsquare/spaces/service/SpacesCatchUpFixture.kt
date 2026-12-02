@@ -63,6 +63,9 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
         addProperty("link", other.publicLink(space))
         addProperty("nativeWallet", nativeWallet.publicKey)
         addProperty("privateLink", hidden.link())
+        addProperty("space", space)
+        addProperty("channel", channel)
+        addProperty("service", authority)
     }
 
     suspend fun seedAuthorViewport(): JsonObject {

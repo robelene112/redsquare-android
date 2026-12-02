@@ -36,6 +36,8 @@ import nl.davidengelen.redsquare.saito.AndroidBackendStore
 import nl.davidengelen.redsquare.saito.SaitoBackend
 import nl.davidengelen.redsquare.saito.SaitoPeer
 import nl.davidengelen.redsquare.saito.SaitoWallet
+import nl.davidengelen.redsquare.spaces.AndroidSpaceClientStore
+import nl.davidengelen.redsquare.spaces.SpaceClient
 import org.hamcrest.CoreMatchers.allOf
 import org.junit.Assert.*
 import org.junit.Rule
@@ -43,6 +45,9 @@ import org.junit.Test
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Clock
+
+private const val PUBLIC_BETA_REVIEW_PAGE = "https://davidengelen.nl/redsquare/"
 
 class SpacesCatchUpJourneyTest {
     @get:Rule val ui = createEmptyComposeRule()
@@ -608,9 +613,11 @@ class SpacesCatchUpJourneyTest {
                 } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
                     val body = ui.onNodeWithText(acceptedMessage)
                     val viewport = ui.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText(acceptedMessage)))
-                    observations.resolve("reading-bounds.txt").writeText(listOf(button, body, viewport).joinToString("\n") { node ->
-                        runCatching { "displayed=${node.isDisplayed()} bounds=${node.getUnclippedBoundsInRoot()}" }
-                            .getOrElse { it.message.orEmpty() }
+                    cleanupAfterTest(failure, {
+                        observations.resolve("reading-bounds.txt").writeText(listOf(button, body, viewport).joinToString("\n") { node ->
+                            runCatching { "displayed=${node.isDisplayed()} bounds=${node.getUnclippedBoundsInRoot()}" }
+                                .getOrElse { it.message.orEmpty() }
+                        })
                     })
                     throw failure
                 }
@@ -621,7 +628,7 @@ class SpacesCatchUpJourneyTest {
                 assertTarget(hasText("My Spaces") and hasClickAction())
                 if (previewManifest != null) {
                     checkCompactBetaUpdate()
-                    checked.addProperty("compactBetaReviewPage", PreviewUpdates.REVIEW_PAGE)
+                    checked.addProperty("compactBetaReviewPage", PUBLIC_BETA_REVIEW_PAGE)
                 }
                 if (viewportId == "V01" || expectedLandscape &&
                     checked.get("heightDp").asInt <= nl.davidengelen.redsquare.spaces.SHORT_SPACES_WINDOW_DP) {
@@ -699,11 +706,16 @@ class SpacesCatchUpJourneyTest {
                 if (useKeyboard) {
                     composer.performTouchInput { click() }
                     observeInsets(true, "keyboard")
-                    composer.performTextInput("Viewport draft")
-                    composer.assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertTextContains("Viewport draft")
+                    val draft = "Viewport $viewportId draft"
+                    assertEquals("", composer.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+                    composer.performTextInput(draft)
+                    composer.assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertTextContains(draft)
+                    ui.waitUntil(5_000) { savedViewportDraft(config) == draft }
                     assertTarget(hasSetTextAction())
                     captureNativeScreen(observations.resolve("composer-ime.png"))
                     composer.performTextClearance()
+                    ui.waitUntil(5_000) { savedViewportDraft(config).isEmpty() }
+                    checked.addProperty("storedDraftCleared", true)
                     Espresso.closeSoftKeyboard()
                     observeInsets(false, "dismissed")
                     ui.waitUntil(12_000) { button.isDisplayed() }
@@ -733,8 +745,19 @@ class SpacesCatchUpJourneyTest {
         try {
             Intents.intending(hasAction(Intent.ACTION_VIEW)).respondWith(Instrumentation.ActivityResult(Activity.RESULT_OK, null))
             ui.onNode(update).performTouchInput { click() }
-            Intents.intended(allOf(hasAction(Intent.ACTION_VIEW), hasData(PreviewUpdates.REVIEW_PAGE)))
+            Intents.intended(allOf(hasAction(Intent.ACTION_VIEW), hasData(PUBLIC_BETA_REVIEW_PAGE)))
         } finally { Intents.release() }
+    }
+
+    private fun savedViewportDraft(config: JsonObject): String {
+        val wallet = AndroidWalletStore(context).loadExisting()
+        val peer = "ws://127.0.0.1:${argument("spacesPeerPort")}/wsopen"
+        val service = config.get("service").asString
+        return AndroidSpaceClientStore(context, wallet.publicKey, "${SaitoBackend.OWNER}:$peer", service).use { store ->
+            check(store.hasStorage())
+            SpaceClient(wallet, SaitoBackend.OWNER.webUrl, service, store, Clock.systemUTC()) { error("No draft checkpoint transport") }
+                .draft(config.get("space").asString, config.get("channel").asString)
+        }
     }
 
     private fun captureEnteringDrawer(observations: File) {
