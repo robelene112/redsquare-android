@@ -243,14 +243,36 @@ class SpaceMessageThreadsTest {
                     val manager = SpaceClient(owner, "fixture-node", service.publicKey, ownerStore, clock) { remote.exchange(it.envelope()) }
                     var loseEditReply = false
                     val attempts = mutableListOf<String>()
-                    fun author() = SpaceClient(member, "fixture-node", service.publicKey, memberStore, clock) { request ->
-                        val edit = SaitoEnvelope.decode(request.envelope()).body.get("content_kind")?.asString == "message-edit"
+                    var attemptedChange: SpaceClient.MessageDeliveryAttempt? = null
+                    lateinit var writer: SpaceClient
+                    fun author() = SpaceClient(member, "fixture-node", service.publicKey, memberStore, clock,
+                        onMessageDeliveryAttempt = { attempt ->
+                            if (attempt.changeOperationId != null) {
+                                attemptedChange = attempt
+                                val change = requireNotNull(writer.message(attempt.space, attempt.message, attempt.channel)?.change)
+                                assertEquals(attempt.changeOperationId, change.operationId)
+                                assertTrue(change.attempted)
+                                assertFalse(change.rejected)
+                                assertFalse(change.cancelled)
+                            }
+                        },
+                        onMessageDeliveryConfirmed = { assertNull(it.changeOperationId) }) { request ->
+                        val body = SaitoEnvelope.decode(request.envelope()).body
+                        val kind = body.get("content_kind")?.asString
+                        if (kind == "message-edit" || kind == "message-delete") {
+                            assertEquals(SpaceClient.MessageDeliveryAttempt(
+                                body.get("space_id").asString, body.get("channel_id").asString,
+                                body.get("thread_root_id")?.asString, body.get("target_message_id").asString,
+                                changeOperationId = request.id), attemptedChange)
+                            attemptedChange = null
+                        }
+                        val edit = kind == "message-edit"
                         if (edit) attempts.add(request.envelope())
                         remote.exchange(request.envelope()).also { if (edit && loseEditReply) {
                             loseEditReply = false; throw java.io.IOException("The accepted edit acknowledgment was lost")
                         } }
                     }
-                    var writer = author()
+                    writer = author()
                     val space = manager.create(SpaceProfile("Visible queued intent", visibility = SpaceVisibility.PUBLIC)); manager.flush(space)
                     writer.openPublic(space); writer.joinPublic(space); writer.flush(space); manager.refresh(space)
                     writer.send(space, "The original received message"); writer.flush(space)
@@ -283,6 +305,17 @@ class SpaceMessageThreadsTest {
                     writer.flush(space)
                     assertNull(writer.timeline(space).single().change)
                     assertEquals("The newer requested text", writer.timeline(space).single().text)
+
+                    val root = writer.timeline(space).single()
+                    writer.reply(space, root, "A reply awaiting changes", channel)
+                    writer.flush(space)
+                    val reply = writer.thread(space, root, channel = channel).single()
+                    writer.editMessage(space, reply, "A changed reply", channel)
+                    writer.flush(space)
+                    assertEquals("A changed reply", writer.message(space, reply.id, channel)?.text)
+                    writer.deleteMessage(space, requireNotNull(writer.message(space, reply.id, channel)), channel)
+                    writer.flush(space)
+                    assertTrue(requireNotNull(writer.message(space, reply.id, channel)).deleted)
                 }
             }
         }

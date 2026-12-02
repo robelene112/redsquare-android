@@ -267,7 +267,9 @@ class SpacesJourneyTest {
             ui.onNodeWithText("Message general").performTextInput(reactionText)
             ui.waitUntil(10_000) { ui.onNode(hasContentDescription("Send message") and isEnabled()).isDisplayed() }
             ui.onNodeWithContentDescription("Send message").performClick(); closeKeyboard(activity)
-            ui.waitUntil(15_000) { ui.onNodeWithText(reactionText).isDisplayed() }
+            ui.waitUntil(15_000) {
+                ui.onNode(hasTestTag("spaces-message") and hasAnyDescendant(hasText(reactionText))).isDisplayed()
+            }
             val reactionViewport = context.resources.configuration
             assertEquals(412, reactionViewport.screenWidthDp)
             assertEquals(1f, reactionViewport.fontScale, 0.01f)

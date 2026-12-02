@@ -52,7 +52,8 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
     @Volatile private var supportsModerationReports = false
 
     enum class Delivery { CONTROL, CONTENT }
-    data class MessageDeliveryAttempt(val space: String, val channel: String, val thread: String?, val message: String)
+    data class MessageDeliveryAttempt(val space: String, val channel: String, val thread: String?, val message: String,
+        val changeOperationId: String? = null)
     enum class ReadProblem { EXPIRED, UNAVAILABLE }
     class ReadDenied(val spaceId: String, val problem: ReadProblem) : IllegalArgumentException("Community access is not available")
     class DifferentNode(val node: String) : IllegalArgumentException("This community belongs to a different node")
@@ -3330,9 +3331,14 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
             // Presentation observes the durable attempt before transport can
             // suspend. Signed read RPCs have no outbox change to project.
             val contentKind = outbound.body.get("content_kind")?.asString
-            val message = if (contentKind == "message" || contentKind == "thread-reply")
-                MessageDeliveryAttempt(space, requireNotNull(messageChannel(outbound.body)), messageThread(outbound.body), transaction.id)
-            else null
+            val message = when (contentKind) {
+                "message", "thread-reply" ->
+                    MessageDeliveryAttempt(space, requireNotNull(messageChannel(outbound.body)), messageThread(outbound.body), transaction.id)
+                "message-edit", "message-delete" ->
+                    MessageDeliveryAttempt(space, outbound.body.text("channel_id"), outbound.body.get("thread_root_id")?.asString,
+                        outbound.body.text("target_message_id"), changeOperationId = transaction.id)
+                else -> null
+            }
             when {
                 outbound.body.text("kind") in CONTROL_KINDS -> onDeliveryAttempt(Delivery.CONTROL)
                 message != null -> onMessageDeliveryAttempt(message)
@@ -3381,7 +3387,8 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
                 if (outbound.body.get("content_kind")?.asString == "message-pin")
                     reconcilePinTarget(space, outbound.body.text("channel_id"), outbound.body.text("target_message_id"))
             }
-            if (message != null && received.body.text("stream") == "content") onMessageDeliveryConfirmed(message)
+            if (message != null && message.changeOperationId == null && received.body.text("stream") == "content")
+                onMessageDeliveryConfirmed(message)
         }
     }
 

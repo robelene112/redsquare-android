@@ -1671,9 +1671,10 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
 
     private suspend fun markMessageAttempted(attempt: SpaceClient.MessageDeliveryAttempt) {
         val target = Target(attempt.space, attempt.channel, attempt.thread)
+        val operation = attempt.changeOperationId
         val needsProjection = localAccess.withLock {
             val current = client ?: return@withLock false
-            val visible = mutable.value.target() ?: return@withLock false
+            val visible = mutable.value.target() ?: return@withLock (operation != null)
             val authority by lazy { current.community(visible.space, visible.channel) }
             fun needsAccessRefresh(state: State): Boolean {
                 if (state.target() != visible || state.loadingChannel || state.projectingDestination) return false
@@ -1685,16 +1686,33 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                 return authority.copy(pending = presented.pending, unread = presented.unread,
                     hasUnread = presented.hasUnread, personalUnread = presented.personalUnread) != presented
             }
+            fun applies(state: State): Boolean = state.target() == target && !state.loadingChannel &&
+                !state.projectingDestination && !state.destinationReadDenied && !needsAccessRefresh(state)
+
+            val durableChange by lazy {
+                current.message(attempt.space, attempt.message, attempt.channel)?.change?.takeIf {
+                    it.operationId == operation && it.attempted && !it.rejected && !it.cancelled
+                }
+            }
+            fun changedRow(message: SpaceClient.Message): SpaceClient.Message? {
+                if (operation == null) return message.takeIf { it.pending }?.copy(attempted = true)
+                val displayed = message.change
+                val change = if (displayed?.operationId == operation && !displayed.rejected && !displayed.cancelled)
+                    displayed.copy(attempted = true) else durableChange ?: return null
+                return message.copy(change = change)
+            }
             // Serialize with the queued projection so it cannot overwrite a newer attempt flag.
             val before = mutable.getAndUpdate { state ->
-                if (state.target() != target || state.loadingChannel || state.projectingDestination ||
-                    state.destinationReadDenied || needsAccessRefresh(state)) return@getAndUpdate state
-                val index = state.messages.indexOfFirst { it.id == attempt.message && it.pending && !it.attempted }
-                if (index < 0) state else state.copy(messages = state.messages.toMutableList().apply {
-                    set(index, get(index).copy(attempted = true))
-                })
+                if (!applies(state)) return@getAndUpdate state
+                val index = state.messages.indexOfFirst { it.id == attempt.message }
+                if (index < 0) return@getAndUpdate state
+                val row = state.messages[index]
+                val changed = changedRow(row) ?: return@getAndUpdate state
+                if (row == changed) state
+                else state.copy(messages = state.messages.toMutableList().apply { set(index, changed) })
             }
-            needsAccessRefresh(before)
+            if (operation == null) needsAccessRefresh(before)
+            else !applies(before) || before.messages.firstOrNull { it.id == attempt.message }?.let(::changedRow) == null
         }
         if (needsProjection) publish(includeCommunities = canRefreshCommunityList())
     }
