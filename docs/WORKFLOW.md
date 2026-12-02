@@ -195,6 +195,125 @@ The [Android 10 control](https://github.com/robelene112/redsquare-android/action
 passes all three native overlay, pin and unread cases on the current product
 source. The read-marker variant remains on its diagnostic branch.
 
+The [full baseline retest](https://github.com/robelene112/redsquare-android/actions/runs/46065765740)
+passes 100 foreground and stopped-polling cycles with the exact linked message
+visible on return. All seven geometry windows match the native frame tokens.
+The signed arrival during the drag moves visible rows by at most 0.88px beyond
+consumed scroll. Reaction feedback reaches 44.34ms at p95 and final retained
+Java and native heap both fall from the initial settled samples. The frozen
+frame limits still fail. Of 789 warm frames, 71 miss the deadline and six are
+absent from retained samples, a conservative 9.76% bound. The slowest cold
+frame reaches 707.15ms.
+
+The [native scheduler diagnostic](https://github.com/robelene112/redsquare-android/actions/runs/46066531555)
+joins HWUI frame tokens and process IDs from two fresh installs of identical
+APK bytes. The warm miss bounds differ at 12.32% and 7.13%. On the first
+installation, two cold render intervals spend 181ms and 284ms ready to run
+while waiting for CPU time. The guest also runs app and Android system work
+in those intervals. The scheduler recording uses the smaller diagnostic data.
+
+The [batched metadata comparison](https://github.com/robelene112/redsquare-android/actions/runs/46067049982)
+measures a 3.73% warm miss bound in the second install. In the
+[reverse order](https://github.com/robelene112/redsquare-android/actions/runs/46067049906)
+the same change measures 7.54% in the first install. The review found that an
+unreadable old edit could interrupt the deleted-message placeholder during
+prefetch. Source `f2f5c5142` checks row visibility before prefetch and falls
+back to ordinary point reads after a batch failure. A signed service test
+injects an unreadable old edit and verifies the corrected placeholder.
+Native encrypted storage on Android 10 and conversation overlays on Android 17
+pass on the corrected source. The native viewport suites complete eight Android 10
+and six Android 17 configurations on that source. [Storage](https://github.com/robelene112/redsquare-android/actions/runs/46070182392),
+[overlays](https://github.com/robelene112/redsquare-android/actions/runs/46070182425),
+[Android 10 viewports](https://github.com/robelene112/redsquare-android/actions/runs/46074584590),
+[Android 17 viewports](https://github.com/robelene112/redsquare-android/actions/runs/46074584524).
+
+The original batch scale run records a 47.15% warm miss bound and a 1,021.88ms
+cold maximum. The corrected batch records 16.10% and 840.47ms. Both complete
+all 100 lifecycle cycles and the crossed signed arrival with under 1px of
+unexplained movement. Both exceed the frozen frame limits. [Original batch](https://github.com/robelene112/redsquare-android/actions/runs/46069132792),
+[corrected batch](https://github.com/robelene112/redsquare-android/actions/runs/46070384379).
+
+The corrected batch fails the Android 10 composer image-removal fault fixture
+at 320dp and 130% text in dark mode. The screen retains the image and caption.
+A text recovery warning appears while the image action is below the visible
+viewport. Candidate `438a5f439` schedules a text checkpoint only when newer
+text differs from the verified saved draft. The native removal case asserts the
+image error and the absence of a misleading text recovery warning. [Android 10 catalogue](https://github.com/robelene112/redsquare-android/actions/runs/46071882786).
+
+Both native image-removal retests pass in light and dark mode. The focused
+process runs independently confirm that the app recovers retained captions
+and other unfinished text after an Android process stop. [Android 10 image removal](https://github.com/robelene112/redsquare-android/actions/runs/46076359229),
+[Android 17 image removal](https://github.com/robelene112/redsquare-android/actions/runs/46076359327),
+[Android 10 process recovery](https://github.com/robelene112/redsquare-android/actions/runs/46076359517),
+[Android 17 process recovery](https://github.com/robelene112/redsquare-android/actions/runs/46076359368).
+
+A four-install comparison on one Android instance alternates the previous
+product and the corrected batch in both orders. The original APK records
+15.26% and 12.01%, and the batched APK records 11.45% and 7.78%. All four
+short diagnostic runs exceed the full contract's 5% warm limit. [Balanced comparison](https://github.com/robelene112/redsquare-android/actions/runs/46075617939).
+
+Source review found a race in the combined channel projection. A signed access
+change could leave a stale Search filter eligible for publication. The first guard
+introduced a denied-thread fallback and could hold the navigation lock while
+waiting for storage. Those revisions stay on diagnostic branches. Candidate
+`5b7418f38` retains the original Search and exact-link access checks and the
+verified composer fix. It invalidates search when temporary handover access
+changes and reads the selected channel without rebuilding the Space. The 13
+focused signed service cases pass locally. Full verification remains open.
+
+The full combined-projection experiment records 19.48% warm misses and a
+805.02ms cold maximum. It completes all 100 lifecycle cycles, retains the
+crossed reading position to 0.99px and measures 52.59ms at p95 for local
+reaction feedback. Both frame limits still block release. [Full measurement](https://github.com/robelene112/redsquare-android/actions/runs/46077386435).
+
+In the four-install receipt comparison, the two reference APK installs record
+16.93% and 13.49% warm misses. The batched installs record 12.53% and 9.63%.
+The experiment that disables the reaction row's size animation records 8.84%
+and 7.12%, with reference results of 11.76% and 7.59%. All samples exceed the
+5% limit. The reaction animation remains in the candidate. [Receipt comparison](https://github.com/robelene112/redsquare-android/actions/runs/46079965991),
+[reaction layout comparison](https://github.com/robelene112/redsquare-android/actions/runs/46080202577).
+
+In candidate `8033c266`, Search clears its previous result scope when a signed
+access change arrives. It builds new filter choices from the local store while
+unrelated network reads can still be pending. The revised ordered receipt
+batch uses the caller's SQLite transaction and can return pages larger than
+the memo budget. Twenty focused JVM cases pass, including a held unrelated
+reply, an offline read from reopened SQLite, large receipt ordering and the
+point-read fallback after a bulk lookup failure. Native and scale tests for
+this source remain open.
+
+The [Android 17 Wallet run](https://github.com/robelene112/redsquare-android/actions/runs/46078115552)
+retains a queued private message across two attempts. Its loopback server
+observes two socket upgrades without recording the wallet handshake before
+the worker retries. A focused comparison is checking the local signed-handshake
+write boundary. The failed parent supplies no complete regression acceptance.
+
+Frozen run 40dce8a3c records 26.16% warm misses and a 1,062ms cold frame.
+Bounded Compose prefetch at 924cbba1e records 8.71% warm misses, an 850ms cold
+frame and a 969ms full-trace maximum. Both exceed the 5% and 700ms limits.
+The latter records 48.36ms p95 reaction feedback, 0.86px of unexplained anchor
+displacement and 100 foreground and 100 stopped cycles. Its cold trace shows
+shader compilation and buffer submission during the emulator's first draw.
+In the warm scroll, the main thread spends a mean 8.74ms on observed missed
+frames and 4.04ms on frames within budget across all 804 matched samples.
+The separate four-install comparison shows a repeatable warm-scroll benefit
+from prefetch. Android reports ART verify mode in all four installations.
+[First frozen run](https://github.com/robelene112/redsquare-android/actions/runs/46179268908),
+[Prefetch frozen run](https://github.com/robelene112/redsquare-android/actions/runs/46185386408),
+[Four-install comparison](https://github.com/robelene112/redsquare-android/actions/runs/46183230295).
+
+The full Android 17 run at 40dce8a3c provides all 923 catalogue identities and
+280 native archive paths. The matching Android 10 Wallet partition retained
+the imported identity and found a blank focused parent window. The combined
+candidate passes all seven wallet import checks on each Android version,
+including visibility of the original Activity and its settled keyboard insets.
+Its prefetch starts active author discovery only when a message enters the
+measured viewport. The frozen scale and complete regressions remain the next
+release checkpoint. [Full Android 17](https://github.com/robelene112/redsquare-android/actions/runs/46179374233),
+[Android 10 wallet](https://github.com/robelene112/redsquare-android/actions/runs/46188211675),
+[Android 17 wallet](https://github.com/robelene112/redsquare-android/actions/runs/46188211684),
+[Candidate scale](https://github.com/robelene112/redsquare-android/actions/runs/46188211685).
+
 The [compact exact-reply run](https://github.com/robelene112/redsquare-android/actions/runs/45669562341)
 confirms that both lines of the reply body fit the 320dp conversation at
 200% text. The native proof opens the actual Android notification and the
