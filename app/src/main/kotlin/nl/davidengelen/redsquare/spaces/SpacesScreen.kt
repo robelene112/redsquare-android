@@ -1706,8 +1706,7 @@ private val spaceReactionChoices = listOf("👍", "❤️", "🔥", "🎉", "�
     }
     val hasMore = message.reactionsHaveMore || shown.size < message.reactions.size
     val choose: ((String) -> Unit)? = react?.let { action -> { emoji -> lastChoice = emoji; action(emoji) } }
-    FlowRow(Modifier.fillMaxWidth().animateContentSize(tween(AppSpacing.transitionMillis)),
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val actions: @Composable () -> Unit = {
         shown.forEach { reaction -> key(reaction.emoji) {
             ReactionChip(reaction, choose.takeIf { savingReaction == null }, pending = savingReaction == reaction.emoji)
         } }
@@ -1723,6 +1722,16 @@ private val spaceReactionChoices = listOf("👍", "❤️", "🔥", "🎉", "�
         if (reply != null) ThreadReplyButton(message.replyCount, reply)
         if (hasMore) TextButton(onClick = openDetails,
             modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.spaces_all_reactions)) }
+    }
+    val configuration = LocalConfiguration.current
+    val plainActionsFit = shown.isEmpty() && !hasMore && message.replyCount == 0L &&
+        configuration.screenWidthDp >= 400 && configuration.fontScale <= 1.3f
+    val spacing = Arrangement.spacedBy(6.dp)
+    // Keep the size animation outside the layout so the first reaction can add a second row.
+    Box(Modifier.fillMaxWidth().animateContentSize(tween(AppSpacing.transitionMillis))) {
+        if (plainActionsFit) Row(Modifier.fillMaxWidth(), horizontalArrangement = spacing) { actions() }
+        else FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = spacing,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) { actions() }
     }
     val incomplete = !message.reactionsComplete
     var hasShownIncomplete by remember(message.id) { mutableStateOf(incomplete) }
