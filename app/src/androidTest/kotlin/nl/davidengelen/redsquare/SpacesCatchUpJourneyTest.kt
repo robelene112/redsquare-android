@@ -1,5 +1,7 @@
 package nl.davidengelen.redsquare
 
+import android.app.Activity
+import android.app.Instrumentation
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.res.Configuration
@@ -21,6 +23,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
+import androidx.test.espresso.intent.Intents
+import androidx.test.espresso.intent.matcher.IntentMatchers.hasAction
+import androidx.test.espresso.intent.matcher.IntentMatchers.hasData
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
@@ -31,6 +36,7 @@ import nl.davidengelen.redsquare.saito.AndroidBackendStore
 import nl.davidengelen.redsquare.saito.SaitoBackend
 import nl.davidengelen.redsquare.saito.SaitoPeer
 import nl.davidengelen.redsquare.saito.SaitoWallet
+import org.hamcrest.CoreMatchers.allOf
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -548,7 +554,9 @@ class SpacesCatchUpJourneyTest {
         val observations = evidence.resolve(viewportId).apply { mkdir() }
         val config = request("config")
         prepareWallet(config)
-        launch(config.get("link").asString).use { activity ->
+        val previewManifest = if (viewportId == "V02" || viewportId == "V03")
+            "http://127.0.0.1:${argument("spacesControlPort")}/latest.json" else null
+        launch(config.get("link").asString, previewManifest = previewManifest).use { activity ->
             withFailureCapture({ captureNativeScreen(observations.resolve("failure.png")) }) {
                 val checked = JsonObject()
                 val orientation = if (expectedLandscape) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
@@ -601,6 +609,10 @@ class SpacesCatchUpJourneyTest {
                     !hasAnyAncestor(hasScrollToNodeAction()))
                 assertTarget(hasText("Community information") and hasClickAction())
                 assertTarget(hasText("My Spaces") and hasClickAction())
+                if (previewManifest != null) {
+                    checkCompactBetaUpdate()
+                    checked.addProperty("compactBetaReviewPage", PreviewUpdates.REVIEW_PAGE)
+                }
                 if (expectedLandscape && checked.get("heightDp").asInt <= nl.davidengelen.redsquare.spaces.SHORT_SPACES_WINDOW_DP) {
                     val details = hasText(context.getString(R.string.connection_details)) and hasClickAction()
                     val message = ui.onNodeWithText(acceptedMessage)
@@ -622,6 +634,7 @@ class SpacesCatchUpJourneyTest {
                 captureNativeScreen(observations.resolve("channel.png"))
                 device.dumpWindowHierarchy(observations.resolve("channel.xml"))
                 checked.addProperty("visibleChannelMessage", acceptedMessage)
+                val readingBounds = ui.onNodeWithText(acceptedMessage).getUnclippedBoundsInRoot()
                 requireNotNull(device.findObject(switcherDescription)).click()
                 waitText("Your communities")
                 val drawerClose = hasText(context.getString(R.string.spaces_navigation_close)) and hasClickAction()
@@ -634,6 +647,7 @@ class SpacesCatchUpJourneyTest {
                     !ui.onNodeWithText("Your communities").isDisplayed() && button.isDisplayed() && wholeMessage()
                 }
                 assertEquals(stableBounds, button.getUnclippedBoundsInRoot())
+                assertEquals(readingBounds, ui.onNodeWithText(acceptedMessage).getUnclippedBoundsInRoot())
                 if (viewportId == "V04" || viewportId == "V05") {
                     ui.mainClock.autoAdvance = false
                     try {
@@ -694,6 +708,22 @@ class SpacesCatchUpJourneyTest {
         val minimum = context.resources.displayMetrics.density * 48f
         assertTrue("Touch target must be at least 48dp in both directions: $bounds",
             bounds.width + .5f >= minimum && bounds.height + .5f >= minimum)
+    }
+
+    private fun checkCompactBetaUpdate() {
+        val update = hasText(context.getString(R.string.preview_update_available)) and hasClickAction()
+        ui.waitUntil(10_000) { ui.onNode(update).isDisplayed() }
+        assertTarget(update)
+        assertTarget(hasText(context.getString(R.string.connection_details)) and hasClickAction())
+        assertTarget(hasContentDescription(context.getString(R.string.account)) and hasClickAction())
+        val switchApps = context.getString(R.string.switch_app, context.getString(R.string.spaces_title))
+        assertTarget(hasContentDescription(switchApps) and hasClickAction())
+        Intents.init()
+        try {
+            Intents.intending(hasAction(Intent.ACTION_VIEW)).respondWith(Instrumentation.ActivityResult(Activity.RESULT_OK, null))
+            ui.onNode(update).performTouchInput { click() }
+            Intents.intended(allOf(hasAction(Intent.ACTION_VIEW), hasData(PreviewUpdates.REVIEW_PAGE)))
+        } finally { Intents.release() }
     }
 
     private fun captureEnteringDrawer(observations: File) {
@@ -822,11 +852,13 @@ class SpacesCatchUpJourneyTest {
             delivery.contains("delivered to currently running top-most instance"))
     }
 
-    private fun launch(link: String, owner: String? = null, backend: SaitoBackend? = null): ActivityScenario<MainActivity> {
+    private fun launch(link: String, owner: String? = null, backend: SaitoBackend? = null,
+        previewManifest: String? = null): ActivityScenario<MainActivity> {
         val peer = "ws://127.0.0.1:${argument("spacesPeerPort")}/wsopen"
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(context.packageName)
             .putExtra("feedPeerUrl", peer).putExtra("feedOfficialPeerUrl", peer)
             .putExtra("balanceApiUrl", "http://127.0.0.1:1/balance/")
+        if (previewManifest != null) intent.putExtra("reviewManifestUrl", previewManifest)
         if (owner != null && backend != null) {
             intent.putExtra("spacesNotificationOwner", owner)
             intent.putExtra("spacesNotificationBackend", backend.id)

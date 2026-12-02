@@ -128,6 +128,20 @@ object SpacesNativeHost {
                     peer.start().use { socket ->
                         val control = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 8)
                         control.executor = workers
+                        if (catchUpMode) control.createContext("/latest.json") { request ->
+                            if (request.requestMethod != "GET" || request.requestURI.path != "/latest.json") {
+                                request.sendResponseHeaders(404, -1)
+                                request.close()
+                            } else {
+                                val manifest = JsonObject().apply {
+                                    addProperty("applicationId", "nl.davidengelen.redsquare")
+                                    addProperty("versionCode", 2_000_000_000)
+                                }.toString().toByteArray(Charsets.UTF_8)
+                                request.responseHeaders.set("Content-Type", "application/json")
+                                request.sendResponseHeaders(200, manifest.size.toLong())
+                                request.responseBody.use { it.write(manifest) }
+                            }
+                        }
                         control.createContext("/") { request ->
                             try {
                                 require(request.requestMethod == "POST")
