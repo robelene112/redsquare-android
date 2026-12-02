@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -704,7 +705,8 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         val latestFollowing by rememberUpdatedState(state.followingLatest)
                         val exactDestination by rememberUpdatedState(state.exactDestination)
                         val keyboardBottom = WindowInsets.ime.getBottom(LocalDensity.current)
-                        val viewportSize by remember(list) { derivedStateOf { list.layoutInfo.viewportSize } }
+                        // Anchor restoration needs actual resizes. Lazy list layout info also changes on every scroll.
+                        var viewportSize by remember(list) { mutableStateOf(IntSize.Zero) }
                         val messageBody = remember { BringIntoViewRequester() }
                         LaunchedEffect(list, account, target) {
                             var userScrolling = false
@@ -811,7 +813,8 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         } else if (state.messages.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth().padding(AppSpacing.screen), contentAlignment = Alignment.Center) {
                             Text(stringResource(if (state.hasEarlier) R.string.spaces_no_recent_messages else R.string.spaces_no_messages),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else LazyColumn(Modifier.weight(1f).fillMaxWidth().layoutBounds(conversationBounds).then(
+                        } else LazyColumn(Modifier.weight(1f).fillMaxWidth().onSizeChanged { viewportSize = it }
+                            .layoutBounds(conversationBounds).then(
                             if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE)
                                 SpacesScaleMeasurement.viewportModifier(list) else Modifier), state = list,
                             contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = 8.dp),
