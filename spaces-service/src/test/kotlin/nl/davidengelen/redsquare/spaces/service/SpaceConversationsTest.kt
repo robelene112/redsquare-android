@@ -45,9 +45,11 @@ class SpaceConversationsTest {
                 author = SpaceClient(owner, "fixture-node", service.publicKey, local, clock,
                     onMessageDeliveryAttempt = { attempts.add(it) },
                     onMessageDeliveryConfirmed = { delivery ->
-                        val confirmed = requireNotNull(author.message(delivery.space, delivery.message, delivery.channel))
+                        val confirmation = requireNotNull(author.messageConfirmation(delivery))
+                        val confirmed = confirmation.message
                         assertEquals(receivedPositions.getValue(delivery.message), confirmed.position)
                         assertTrue(!confirmed.pending && !confirmed.rejected)
+                        assertEquals(author.historyWindow(delivery.space, channel = delivery.channel), confirmation.window)
                         confirmations.add(delivery)
                     }) { tx ->
                     val envelope = tx.envelope()
@@ -211,6 +213,20 @@ class SpaceConversationsTest {
                     assertEquals("Writing survives the history gap", restored.draft(space))
                     assertEquals(original.id, restored.timeline(space, from = from).first().id)
                     assertEquals(27, restored.readingAnchor(space)?.offset)
+
+                    author.refresh(space)
+                    val tail = author.send(space, "New message in the latest fifty")
+                    val displayed = author.timeline(space)
+                    assertEquals(51, displayed.size)
+                    assertTrue(displayed.last().pending)
+                    author.flush(space)
+                    val confirmation = requireNotNull(author.messageConfirmation(SpaceClient.MessageDeliveryAttempt(space, channel, null, tail)))
+                    val latest = author.timeline(space)
+                    assertEquals(50, latest.size)
+                    assertEquals(author.historyWindow(space), confirmation.window)
+                    assertEquals(latest, confirmation.replacingPendingTail(displayed))
+                    val missingPeerPosition = displayed.toMutableList().apply { removeAt(lastIndex - 1) }
+                    assertNull(confirmation.replacingPendingTail(missingPeerPosition))
                 }
             }
         }

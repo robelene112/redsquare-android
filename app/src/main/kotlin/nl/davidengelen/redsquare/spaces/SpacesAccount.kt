@@ -1626,16 +1626,17 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                 view.presentedAccessRevision == revision && current.readScopeRevision(target.space) == revision &&
                 view.messages.lastOrNull()?.let { it.id == delivery.message && it.pending } == true
             if (!applies(mutable.value)) return@withLock
-            val confirmed = current.message(target.space, delivery.message, target.channel) ?: return@withLock
-            val position = confirmed.position ?: return@withLock
+            val confirmation = current.messageConfirmation(delivery) ?: return@withLock
             val authority = current.community(target.space, target.channel)
             mutable.update { view ->
-                val displayed = view.current
-                if (!applies(view) || displayed == null ||
-                    authority.copy(pending = displayed.pending, unread = displayed.unread, hasUnread = displayed.hasUnread,
-                        personalUnread = displayed.personalUnread) != displayed ||
-                    view.messages.dropLast(1).any { it.position?.let { before -> before < position } != true }) view
-                else view.copy(messages = view.messages.dropLast(1) + confirmed, current = displayed.copy(pending = authority.pending))
+                if (!applies(view)) return@update view
+                val displayed = view.current ?: return@update view
+                if (authority.copy(pending = displayed.pending, unread = displayed.unread, hasUnread = displayed.hasUnread,
+                        personalUnread = displayed.personalUnread) != displayed) return@update view
+                val confirmed = confirmation.replacingPendingTail(view.messages) ?: return@update view
+                view.copy(messages = confirmed, current = displayed.copy(pending = authority.pending),
+                    windowFrom = confirmation.window.from, hasEarlier = confirmation.window.hasEarlier,
+                    contentLoaded = confirmation.window.loaded)
             }
         }
     }

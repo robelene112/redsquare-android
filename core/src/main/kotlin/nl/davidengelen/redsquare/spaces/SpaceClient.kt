@@ -3798,6 +3798,32 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
     }
 
     data class HistoryWindow(val from: Long, val loadedFrom: Long, val hasEarlier: Boolean, val hasLater: Boolean, val loaded: Boolean = false)
+    class MessageConfirmation internal constructor(val window: HistoryWindow, private val positions: List<Long>, val message: Message) {
+        fun replacingPendingTail(displayed: List<Message>): List<Message>? {
+            if (displayed.lastOrNull()?.let { it.id == message.id && it.pending } != true) return null
+            val before = positions.dropLast(1)
+            val retained = displayed.dropLast(1).takeLast(before.size)
+            if (retained.map { it.position } != before) return null
+            return retained + message
+        }
+    }
+
+    /** The same bounded latest window as presentation, without decoding its unchanged rows. */
+    fun messageConfirmation(delivery: MessageDeliveryAttempt): MessageConfirmation? = store.project { store.transaction {
+        owned()
+        val (space, channel, thread, id) = delivery
+        if (conversationState(space, channel, thread).get("message_history")?.asBoolean != true) return@transaction null
+        val parent = thread?.let { message(space, it, channel) ?: return@transaction null }
+        val window = conversationHistoryWindow(space, null, channel, parent)
+        if (!window.loaded || window.hasLater) return@transaction null
+        val prefix = confirmedMessageIndex(space, channel, thread)
+        val positions = page(prefix, prefix + positionKey(window.from), 50)
+            .map { it.key.removePrefix(prefix).toLong() }
+        val message = message(space, id, channel) ?: return@transaction null
+        if (message.position != positions.lastOrNull() || message.position == null) return@transaction null
+        MessageConfirmation(window, positions, message)
+    } }
+
     fun historyWindow(space: String, from: Long? = null, channel: String? = null): HistoryWindow =
         conversationHistoryWindow(space, from, channel, null)
     fun threadHistoryWindow(space: String, parent: Message, from: Long? = null, channel: String? = null): HistoryWindow =
