@@ -11,10 +11,12 @@ import java.io.IOException
 import java.net.URI
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import nl.davidengelen.redsquare.saito.SaitoBackend
 import nl.davidengelen.redsquare.saito.SaitoNodeBlock
 import okhttp3.*
@@ -90,7 +92,7 @@ internal fun rememberNodeBlocks(backend: SaitoBackend?, intent: Intent): NodeBlo
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (currentCoroutineContext().isActive) {
                 status.begin()
-                status.finish(reader.read(selected))
+                status.finish(withContext(Dispatchers.IO) { reader.read(selected) })
                 delay(30_000)
             }
         }
@@ -138,9 +140,11 @@ private class NodeBlockReader(private val endpoints: Map<SaitoBackend, String?>)
     }
 
     companion object {
-        private val client = OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS)
-            .connectTimeout(5, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS)
-            .followRedirects(false).followSslRedirects(false).build()
+        private val client by lazy {
+            OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS)
+                .connectTimeout(5, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS)
+                .followRedirects(false).followSslRedirects(false).build()
+        }
 
         fun fromIntent(intent: Intent): NodeBlockReader {
             val isolated = BuildConfig.DEBUG && (intent.hasExtra("feedPeerUrl") ||
