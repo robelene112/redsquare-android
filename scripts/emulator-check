@@ -72,8 +72,16 @@ if [[ "${TEST_SCOPE:-full}" == full || "${TEST_SCOPE:-full}" == talk* ]]; then
     if [[ "${TEST_SCOPE:-full}" == talk-camera-single* ]]; then camera_args=(-camera-back emulated -camera-front none); fi
     printf '%s\n' "${camera_args[*]}" > "$evidence/emulator-cameras.txt"
 fi
+gpu_mode=swiftshader_indirect
+if [[ "${SPACES_SCALE_FULL:-false}" == true && "${TEST_SCOPE:-full}" == spaces-journey-android17 &&
+     "$acceleration" == on && "${TEST_PAGE_SIZE:-default}" == default ]]; then
+    gpu_mode=swangle
+    printf '%s\n' 'Diagnostic calibration of ANGLE with the frozen workload and thresholds.' \
+        > "$evidence/renderer-calibration-only.txt"
+fi
+printf '%s\n' "$gpu_mode" > "$evidence/emulator-gpu-mode.txt"
 emulator -avd redsquare-proof "${camera_args[@]}" -accel "$acceleration" -no-window -no-audio -no-snapshot \
-    -no-boot-anim -gpu swiftshader_indirect -feature -Vulkan -cores "$test_cores" -memory "$test_memory" \
+    -no-boot-anim -gpu "$gpu_mode" -feature -Vulkan -cores "$test_cores" -memory "$test_memory" \
     > "$emulator_log" 2>&1 &
 emulator_pid=$!
 trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
