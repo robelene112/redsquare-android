@@ -95,7 +95,7 @@ def viewport_observation(stage, expected=None):
         '-e', 'spacesViewportStage', stage]
     for name, value in (expected or {}).items():
         args += ['-e', name, str(value)]
-    if management_mode or article_mode or file_mode or room_mode or moderation_mode or catch_up_mode:
+    if management_mode or article_mode or file_mode or room_mode or moderation_mode or catch_up_mode or conversation_overlays_mode:
         args += ['-e', 'spacesViewportFolder', folder]
     observed = adb(*args, runner, timeout=30, check=False)
     text = observed.stdout.decode(errors='replace')
@@ -115,7 +115,7 @@ def viewport_override(kind):
         raise RuntimeError('Unrecognized actual viewport setting')
     return {'physical': physical[0], 'override': override[0] if override else None}
 
-def prepare_viewport():
+def prepare_viewport(width=320, height=640, font=2.0):
     global viewport_original
     # Capture every original before the first mutation. Separate resource probes
     # observe the actual Android configuration, not a shell command's intent.
@@ -128,19 +128,21 @@ def prepare_viewport():
     viewport_original = original
     (evidence / 'viewport-original.json').write_text(json.dumps(viewport_original, indent=2))
     adb('shell', 'am', 'force-stop', pkg)
-    adb('shell', 'wm', 'size', '640x1280')
+    dimensions = (width * 2, height * 2)
+    size = f'{dimensions[0]}x{dimensions[1]}'
+    adb('shell', 'wm', 'size', size)
     adb('shell', 'wm', 'density', '320')
-    adb('shell', 'settings', 'put', 'system', 'font_scale', '2.0')
-    viewport_observation('prepared', {'spacesExpectedFont': 2.0, 'spacesExpectedWidth': 320, 'spacesExpectedDensity': 320})
-    if viewport_override('size')['override'] != '640x1280' or viewport_override('density')['override'] != '320':
-        raise RuntimeError('Owned compact viewport did not apply')
+    adb('shell', 'settings', 'put', 'system', 'font_scale', str(font))
+    viewport_observation('prepared', {'spacesExpectedFont': font, 'spacesExpectedWidth': width, 'spacesExpectedDensity': 320})
+    if viewport_override('size')['override'] != size or viewport_override('density')['override'] != '320':
+        raise RuntimeError('Owned viewport did not apply')
     deadline = time.monotonic() + 10
     while True:
         remaining = deadline - time.monotonic()
-        if remaining <= 0: raise RuntimeError('Compact compositor dimensions did not settle within10s')
+        if remaining <= 0: raise RuntimeError('Compositor dimensions did not settle within10s')
         png = adb('exec-out', 'screencap', '-p', timeout=min(5, remaining)).stdout
         (evidence / 'viewport-prepared.png').write_bytes(png)
-        if png.startswith(b'\x89PNG\r\n\x1a\n') and struct.unpack('>II', png[16:24]) == (640, 1280): break
+        if png.startswith(b'\x89PNG\r\n\x1a\n') and struct.unpack('>II', png[16:24]) == dimensions: break
         time.sleep(.05)
 
 def verify_restored_viewport():
@@ -1484,6 +1486,7 @@ try:
             'readByIndependentPeer': proof['readByIndependentPeer'], 'screenTapReceived': proof['screenTapReceived'],
             'productionNodeActivated': False}, indent=2))
     elif conversation_overlays_mode:
+        prepare_viewport(width=412, height=915, font=1.0)
         record(1)
         session = instrument('messageMenusAndEditSurviveIncomingMessagesAndRealIme', 'conversation-overlays.txt', peer_port, control_port)
         session.wait(timeout=180)
@@ -1492,6 +1495,7 @@ try:
             raise RuntimeError('Focused conversation overlays failed; retain the original native result')
         observed = json.loads(adb('exec-out', 'run-as', pkg, 'cat', 'cache/spaces-journey-evidence/overlay-results.json').stdout)
         if not (observed['pid'] > 0 and observed['imeBottom'] > 0 and observed['activityRecreated'] and
+                observed['reactionActionFocusRetained'] and observed['reactionViewportDp'] == 412 and
                 observed['editedMessage']['edited'] and observed['incomingDuringIme']['count'] >= 8 and
                 observed['androidConsumptionWhileImeOpen']['observed'] and observed['androidConsumptionWhileImeOpen']['request'] and
                 observed['readingConsumption']['observed'] and observed['readingConsumption']['request'] and

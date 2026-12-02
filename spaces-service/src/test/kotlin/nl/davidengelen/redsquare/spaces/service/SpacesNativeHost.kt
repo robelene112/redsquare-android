@@ -382,7 +382,9 @@ object SpacesNativeHost {
                                             val message = if (expected != null) requireNotNull(client.message(space, expected))
                                                 else (if (parent == null) client.timeline(space) else client.thread(space, parent)).single { it.text == body.get("text").asString }
                                             if (request.requestURI.path == "/react-to-message") {
-                                                listOf("👍", "❤️", "🔥", "🎉", "🚀", "😂", "🤔", "👀").forEach { emoji -> client.setReaction(space, message, emoji, true) }
+                                                val choices = listOf("👍", "❤️", "🔥", "🎉", "🚀", "😂", "🤔", "👀")
+                                                val firstOnly = body.get("firstOnly")?.asBoolean == true
+                                                (if (firstOnly) choices.take(1) else choices).forEach { emoji -> client.setReaction(space, message, emoji, true) }
                                                 client.flush(space)
                                             }
                                             val received = requireNotNull(client.message(space, message.id))
