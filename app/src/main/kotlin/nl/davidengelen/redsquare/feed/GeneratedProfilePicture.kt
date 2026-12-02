@@ -1,5 +1,6 @@
 package nl.davidengelen.redsquare.feed
 
+import android.util.LruCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -13,9 +14,13 @@ import androidx.compose.ui.semantics.semantics
 import nl.davidengelen.redsquare.R
 import nl.davidengelen.redsquare.saito.SaitoIdenticon
 
+private val generatedIdenticons = object : LruCache<String, SaitoIdenticon>(128) {
+    override fun create(key: String): SaitoIdenticon = SaitoIdenticon.forAddress(key)
+}
+
 @Composable
 internal fun GeneratedProfilePicture(author: String, modifier: Modifier) {
-    val identicon = remember(author) { SaitoIdenticon.forAddress(author) }
+    val identicon = remember(author) { requireNotNull(generatedIdenticons[author]) }
     val label = stringResource(R.string.profile_generated_picture)
     Canvas(modifier.semantics { contentDescription = label }) {
         drawRect(Color(SaitoIdenticon.BACKGROUND))
