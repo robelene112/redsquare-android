@@ -31,20 +31,21 @@ class FeedRefreshRedesignTest {
         val quoteEntered = CountDownLatch(1)
         val releaseQuote = CountDownLatch(1)
         lateinit var peer: ControlledFeedPeer
-        withAppFrameFixture("read-during-refresh", "feed-refresh-evidence", initial, configurePeer = { peer = it }, archiveResponse = { criteria ->
+        withAppFrameFixture("read-during-refresh", "feed-refresh-evidence", initial, configurePeer = { peer = it },
+            quoteArchiveResponse = { criteria ->
+                if (criteria.has("created_earlier_than") && !criteria.has("field2") && !criteria.has("sig") &&
+                    firstQuote.getAndSet(false)) {
+                    quoteEntered.countDown()
+                    check(releaseQuote.await(15, TimeUnit.SECONDS))
+                }
+                "[]"
+            }, archiveResponse = { criteria ->
             if (criteria.get("field1").asString == "RedSquare") {
                 if (pending.get() && criteria.has("field4") && !criteria.has("sig")) {
                     entered.countDown(); check(release.await(15, TimeUnit.SECONDS))
                 }
                 rows.get()
-            } else {
-                if (criteria.get("field1").asString == "RedSquareRetweet" && criteria.has("created_earlier_than") &&
-                    criteria.get("limit")?.asInt == 20 && firstQuote.getAndSet(false)) {
-                    quoteEntered.countDown()
-                    check(releaseQuote.await(15, TimeUnit.SECONDS))
-                }
-                "[]"
-            }
+            } else "[]"
         }) {
             try {
                 ui.waitUntil(15_000) { ui.onNodeWithText("Later").isDisplayed() }
