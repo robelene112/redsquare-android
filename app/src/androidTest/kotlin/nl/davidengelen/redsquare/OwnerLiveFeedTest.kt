@@ -81,8 +81,9 @@ class OwnerLiveFeedTest {
                 val wallet = AndroidWalletStore(instrumentation.targetContext).loadExisting()
                 runBlocking {
                     withTimeout(40_000) {
-                        SaitoPeer(wallet, backend.peerUrl).use { peer ->
-                            for (stream in listOf("RedSquare", "RedSquareRetweet")) {
+                        // Each archive read stands on its own if the public node closes the earlier session.
+                        for (stream in listOf("RedSquare", "RedSquareRetweet")) {
+                            SaitoPeer(wallet, backend.peerUrl).use { peer ->
                                 val criteria = JsonObject().apply {
                                     addProperty("request", "load"); addProperty("field1", stream)
                                     addProperty("flagged_ne", 1); addProperty("limit", 100)
