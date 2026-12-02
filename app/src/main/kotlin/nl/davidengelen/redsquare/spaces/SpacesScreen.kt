@@ -733,9 +733,9 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                     if (item.index == firstIndex) first = message
                                     message.position?.let { position -> read = maxOf(read ?: position, position) }
                                 }
-                                val anchor = first?.let { message -> message.position?.let { position ->
+                                val anchor = first?.let { message ->
+                                    val position = message.position ?: return@let null
                                     SpaceClient.ReadingAnchor(message.id, position, list.firstVisibleItemScrollOffset, latestWindow)
-                                }
                                 }
                                 ChannelViewport(anchor, !(list.canScrollForward || list.isScrollInProgress), autoScrolling || initialPage || overlayMode != null || pinsModal, list.isScrollInProgress, read)
                             }.onCompletion { account.conversationScrolling(target, false) }.collect { viewport ->
