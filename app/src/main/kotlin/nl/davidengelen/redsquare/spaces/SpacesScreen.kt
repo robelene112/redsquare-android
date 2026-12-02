@@ -612,7 +612,9 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         }
                     } else {
                         val threadParent = state.threadParent
-                        val target = SpacesAccount.Target(selected.id, selected.channel, threadParent?.id)
+                        val target = remember(selected.id, selected.channel, threadParent?.id) {
+                            SpacesAccount.Target(selected.id, selected.channel, threadParent?.id)
+                        }
                         val canWrite = if (threadParent == null) selected.canSend else selected.canReply
                         val pinsModal by rememberUpdatedState(pinsOpen)
                         PinnedMessagesSheet(pinsOpen, state.availability, { pinsRoute = null },
@@ -709,7 +711,9 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         }?.id
                         var autoScrolling by remember { mutableStateOf(false) }
                         var lastRead by remember { mutableStateOf<Long?>(null) }
-                        val latestMessages by rememberUpdatedState(remember(state.messages) { state.messages.associateBy { it.id } })
+                        val messages = remember(account, target, state.messages) { state.messages }
+                        val messageIds = remember(messages) { messages.map { it.id } }
+                        val latestMessages by rememberUpdatedState(remember(messages) { messages.associateBy { it.id } })
                         val latestWindow by rememberUpdatedState(state.windowFrom)
                         val latestHasLater by rememberUpdatedState(state.hasLater)
                         val latestFollowing by rememberUpdatedState(state.followingLatest)
@@ -763,7 +767,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 }
                             }
                         }
-                        LaunchedEffect(state.messages.map { it.id }, state.messages.lastOrNull(), requested, state.followingLatest,
+                        LaunchedEffect(messageIds, messages.lastOrNull(), requested, state.followingLatest,
                             state.hasLater, compactLatest, keyboardBottom, viewportSize, overlayMode, pinsOpen, leadingItems) {
                             if (overlayMode != null || pinsOpen) return@LaunchedEffect
                             // The old historical page can still be on screen while the newest page loads.
@@ -839,6 +843,12 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                             }
                         }
                         val reportingAvailable = selected.joined && !selected.dissolved && account.moderationReportsSupported()
+                        val working = state.working
+                        val canRestoreDraft = state.draft.isEmpty() && !working
+                        val canManageMessages = selected.canManage
+                        val canReactToMessages = selected.canReact
+                        val bodyToReveal = requestedBody ?: automaticBody
+                        val roomForReplies = threadParent == null
                         if (state.messages.isEmpty() && !state.contentLoaded) Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().padding(AppSpacing.screen), contentAlignment = Alignment.Center) {
                             if (state.refreshing) CircularProgressIndicator(Modifier.size(28.dp))
                             else Text(stringResource(R.string.spaces_history_not_loaded), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -851,20 +861,20 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                             contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             if (earlierInList) item(key = "spaces-earlier-messages") {
-                                EarlierSpaceMessages(account::olderMessages, !state.working, Modifier.fillMaxWidth())
+                                EarlierSpaceMessages(account::olderMessages, !working, Modifier.fillMaxWidth())
                             }
-                            items(state.messages, key = { it.id }) { message ->
+                            items(messages, key = { it.id }) { message ->
                                 val accepted = !message.pending && !message.rejected && !message.cancelled
                                 val own = message.author == account.ownerKey
-                                val showBody = message.id == (requestedBody ?: automaticBody)
-                                MessageRow(message, state.draft.isEmpty() && !state.working,
+                                val showBody = message.id == bodyToReveal
+                                MessageRow(message, canRestoreDraft,
                                     viewportBounds = conversationBounds, list = list,
                                     bodyModifier = if (showBody) Modifier.bringIntoViewRequester(messageBody) else Modifier,
                                     restore = { account.restoreUnsentDraft(message.id) },
-                                    reply = if (accepted && threadParent == null && (!message.deleted || message.replyCount > 0))
+                                    reply = if (accepted && roomForReplies && (!message.deleted || message.replyCount > 0))
                                         ({ leaveExternalDestination(); account.openThread(message) }) else null,
                                     canEdit = accepted && !message.deleted && own && canWrite,
-                                    canRemove = accepted && !message.deleted && canWrite && (own || selected.canManage),
+                                    canRemove = accepted && !message.deleted && canWrite && (own || canManageMessages),
                                     canReport = accepted && !message.deleted && reportingAvailable,
                                     canCopyLink = accepted && !message.deleted && message.position != null,
                                     canCancel = message.pending && !message.attempted,
@@ -873,11 +883,11 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                         overlayText = message.change?.text ?: message.text.orEmpty()
                                         overlayMode = mode
                                     },
-                                    react = if (accepted && !message.deleted && selected.canReact && message.ownReactionsAvailable)
+                                    react = if (accepted && !message.deleted && canReactToMessages && message.ownReactionsAvailable)
                                         ({ emoji -> react(message, emoji) }) else null,
                                     savingReaction = savingReactions[message.id],
                                     cancelChange = { id, done -> account.cancelChange(target, id, done) },
-                                    working = state.working)
+                                    working = working)
                             }
                             // A short final item gives following an actual bottom target,
                             // including when the last message is taller than the viewport.
