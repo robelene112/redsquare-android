@@ -130,13 +130,13 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
     var recovered by remember { mutableStateOf(false) }
     var hadOutage by rememberSaveable { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
-    var manualPull by remember(cache, wallet?.publicKey) { mutableStateOf<ManualFeedRefresh?>(null) }
+    var manualPull by remember(cache, wallet?.publicKey, endpoint) { mutableStateOf<ManualFeedRefresh?>(null) }
     val pullRefreshing = manualPull != null
     fun restartFeedRead() {
         manualPull = null
         refresh++
     }
-    var pullRefreshSucceeded by remember { mutableStateOf(false) }
+    var pullRefreshSucceeded by remember(cache, wallet?.publicKey, endpoint) { mutableStateOf(false) }
     var composing by rememberSaveable { mutableStateOf(false) }
     // The feed owns this visit even if the animated editor body is remounted.
     val newPostEditor = if (composing) rememberSaveable { UUID.randomUUID().toString() } else null
@@ -358,8 +358,9 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
         // One owner watches actual input changes. A repeated Compose pass with the
         // same network, wallet and refresh request leaves its read in progress.
         snapshotFlow { archiveRead }.collectLatest { request ->
+            fun ownedManualPull() = manualPull?.takeIf { refresh == request.refresh && it.generation == request.refresh }
             fun finishManualPull(): ManualFeedRefresh? {
-                val owned = manualPull?.takeIf { it.generation == request.refresh && refresh == request.refresh }
+                val owned = ownedManualPull()
                 if (owned != null) manualPull = null
                 return owned
             }
@@ -385,7 +386,7 @@ internal fun FeedScreen(wallet: SaitoWallet?, walletUnavailable: Boolean, endpoi
                     try {
                         var authorFailure = false
                         var readSucceeded = false
-                        val retryContinuations = manualPull?.generation == request.refresh && refresh == request.refresh
+                        val retryContinuations = ownedManualPull() != null
                         withContext(Dispatchers.IO) {
                             if (retryContinuations) archivePolicy.retryContinuations()
                             val authors = if (request.followingView) request.followingAccounts.sorted() else listOf<String?>(null)

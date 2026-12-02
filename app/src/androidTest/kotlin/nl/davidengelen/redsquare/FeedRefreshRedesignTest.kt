@@ -30,6 +30,7 @@ class FeedRefreshRedesignTest {
         val pending = AtomicBoolean(false)
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
+        val postReads = AtomicInteger()
         val quoteRequests = AtomicInteger()
         val firstQuoteStartedAt = AtomicLong()
         val quoteEntered = CountDownLatch(1)
@@ -55,8 +56,11 @@ class FeedRefreshRedesignTest {
                 "[]"
             }, archiveResponse = { criteria ->
             if (criteria.get("field1").asString == "RedSquare") {
-                if (pending.get() && criteria.has("field4") && !criteria.has("sig")) {
-                    entered.countDown(); check(release.await(15, TimeUnit.SECONDS))
+                if (criteria.has("field4") && !criteria.has("sig")) {
+                    postReads.incrementAndGet()
+                    if (pending.get()) {
+                        entered.countDown(); check(release.await(15, TimeUnit.SECONDS))
+                    }
                 }
                 rows.get()
             } else "[]"
@@ -75,13 +79,16 @@ class FeedRefreshRedesignTest {
                 ui.refreshKeepingReadingPosition()
                 releaseQuote.countDown()
                 ui.waitUntil(10_000) { manualQuoteEntered.count == 0L }
-                assertFalse("The new manual refresh still owns the indicator", ui.refreshableContentReady())
+                assertFalse("The second Refresh action stays unavailable while the manual read is held",
+                    ui.refreshableContentReady())
                 ui.onNodeWithText("Feed updated.").assertDoesNotExist()
+                val heldPostReads = postReads.get()
                 ui.pullToRefresh("feed-post-list")
-                assertEquals("A repeat pull cannot start a second manual read", 2, quoteRequests.get())
                 captureNativeScreen(File(instrumentation.targetContext.cacheDir, "feed-refresh-evidence/held-manual-refresh.png"))
                 releaseManualQuote.countDown()
                 ui.waitUntil(15_000) { ui.refreshableContentReady() && ui.onNodeWithText("Feed updated.").isDisplayed() }
+                assertEquals("A repeat pull cannot request the posts again", heldPostReads, postReads.get())
+                assertEquals("The first manual quote request is the one that completes", 2, quoteRequests.get())
                 ui.onNodeWithTag("feed-post-list").performScrollToIndex(0)
                 val fresh = postingArchiveRow(SaitoTransaction.create(SaitoWallet.fromPrivateKey("0".repeat(63) + "1"),
                     RedSquarePosts.message("A new post while you read"), 1_700_000_100_000)) // Published unsafe fixture only.
@@ -149,11 +156,20 @@ class FeedRefreshRedesignTest {
         val gate = AtomicBoolean(false)
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
+        val quoteReads = AtomicInteger()
+        val holdTabRefresh = AtomicBoolean(false)
+        val tabRefreshEntered = CountDownLatch(1)
+        val releaseTabRefresh = CountDownLatch(1)
         lateinit var peer: ControlledFeedPeer
-        withAppFrameFixture("refresh-results", "feed-refresh-evidence", initial, configurePeer = { peer = it }, archiveResponse = { criteria ->
+        withAppFrameFixture("refresh-results", "feed-refresh-evidence", initial, configurePeer = { peer = it },
+            quoteArchiveResponse = {
+                if (it.has("created_earlier_than") && !it.has("field2") && !it.has("sig")) quoteReads.incrementAndGet()
+                "[]"
+            }, archiveResponse = { criteria ->
             if (criteria.get("field1").asString == "RedSquare") {
-                if (gate.get() && criteria.has("field4") && !criteria.has("sig")) {
-                    entered.countDown(); check(release.await(15, TimeUnit.SECONDS))
+                if (criteria.has("field4") && !criteria.has("sig")) {
+                    if (gate.get()) { entered.countDown(); check(release.await(15, TimeUnit.SECONDS)) }
+                    if (holdTabRefresh.get()) { tabRefreshEntered.countDown(); check(releaseTabRefresh.await(15, TimeUnit.SECONDS)) }
                 }
                 rows.get()
             } else "[]"
@@ -188,7 +204,25 @@ class FeedRefreshRedesignTest {
                 ui.waitUntil(20_000) { ui.onNodeWithText("Feed updated.").isDisplayed() && ui.onNodeWithText("Applied refresh row").isDisplayed() }
                 captureNativeScreen(File(context.cacheDir, "feed-refresh-evidence/recovered-results.png"))
                 assertRefreshFeedbackAtTop("recovered-results")
-            } finally { release.countDown() }
+                val following = ui.onNode(hasText("Following") and hasClickAction())
+                val emptyFollowing = ui.onNodeWithText(context.getString(R.string.following_empty))
+                following.performClick()
+                ui.waitUntil(10_000) { emptyFollowing.isDisplayed() }
+                ui.onNodeWithText("Feed updated.").assertDoesNotExist()
+
+                val beforeSwitch = quoteReads.get()
+                ui.onNode(hasText("All posts") and hasClickAction()).performClick()
+                ui.waitUntil(15_000) { quoteReads.get() > beforeSwitch &&
+                    ui.onNodeWithText("Applied refresh row").isDisplayed() && ui.refreshableContentReady() }
+                holdTabRefresh.set(true)
+                ui.refreshKeepingReadingPosition()
+                ui.waitUntil(5_000) { tabRefreshEntered.count == 0L }
+                following.performClick()
+                ui.waitUntil(10_000) { emptyFollowing.isDisplayed() && ui.refreshableContentReady() }
+                releaseTabRefresh.countDown()
+                ui.onNodeWithText("Feed updated.").assertDoesNotExist()
+                captureNativeScreen(File(context.cacheDir, "feed-refresh-evidence/switched-during-pending-refresh.png"))
+            } finally { release.countDown(); releaseTabRefresh.countDown() }
         }
     }
 
