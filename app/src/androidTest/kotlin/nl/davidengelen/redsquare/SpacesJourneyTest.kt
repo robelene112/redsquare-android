@@ -177,7 +177,7 @@ class SpacesJourneyTest {
         val edited = "Preserved native edit while the live conversation moves"
         val reactionText = "Native reaction details original"
         launch().use { activity -> withFailureCapture({ capture("overlay-failure") }) {
-            openSpaces("Red Square")
+            switchModule("Red Square", "Spaces", useAccessibilityAction = true)
             ui.waitUntil(15_000) { ui.onNode(hasText("Create a Space") and hasClickAction() and isEnabled()).isDisplayed() }
             ui.onNode(hasText("Create a Space") and hasClickAction()).performClick()
             ui.onNodeWithText("Space name").performTextInput("Stable native message overlays")
@@ -769,7 +769,7 @@ class SpacesJourneyTest {
         }
     private fun communityRow(name: String) = ui.onNode(onScreenCommunity(name))
     private fun openSpaces(current: String) = switchModule(current, "Spaces")
-    private fun switchModule(current: String, next: String) {
+    private fun switchModule(current: String, next: String, useAccessibilityAction: Boolean = false) {
         val reveal = appNavigationRevealAction()
         val revealedHosts = mutableSetOf<Int>()
         val switch = ui.onNode(hasContentDescription("Switch app: $current") and isEnabled())
@@ -786,7 +786,8 @@ class SpacesJourneyTest {
             previousBounds = bounds
             settled
         }
-        switch.assertIsDisplayed().performTouchInput { click() }
+        switch.assertIsDisplayed()
+        if (useAccessibilityAction) switch.assertHasClickAction().performClick() else switch.performTouchInput { click() }
         val target = hasText(next) and hasClickAction() and hasAnyAncestor(isPopup() or isDialog())
         ui.waitUntil(5_000) { ui.onAllNodes(target).fetchSemanticsNodes().size == 1 }
         ui.onNode(target).performScrollTo().assertIsEnabled().performClick()

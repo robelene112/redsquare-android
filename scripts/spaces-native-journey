@@ -115,7 +115,7 @@ def viewport_override(kind):
         raise RuntimeError('Unrecognized actual viewport setting')
     return {'physical': physical[0], 'override': override[0] if override else None}
 
-def prepare_viewport(width=320, height=640, font=2.0):
+def prepare_viewport(width=320, height=640, font=2.0, density=320):
     global viewport_original
     # Capture every original before the first mutation. Separate resource probes
     # observe the actual Android configuration, not a shell command's intent.
@@ -128,13 +128,13 @@ def prepare_viewport(width=320, height=640, font=2.0):
     viewport_original = original
     (evidence / 'viewport-original.json').write_text(json.dumps(viewport_original, indent=2))
     adb('shell', 'am', 'force-stop', pkg)
-    dimensions = (width * 2, height * 2)
+    dimensions = (width * density // 160, height * density // 160)
     size = f'{dimensions[0]}x{dimensions[1]}'
     adb('shell', 'wm', 'size', size)
-    adb('shell', 'wm', 'density', '320')
+    adb('shell', 'wm', 'density', str(density))
     adb('shell', 'settings', 'put', 'system', 'font_scale', str(font))
-    viewport_observation('prepared', {'spacesExpectedFont': font, 'spacesExpectedWidth': width, 'spacesExpectedDensity': 320})
-    if viewport_override('size')['override'] != size or viewport_override('density')['override'] != '320':
+    viewport_observation('prepared', {'spacesExpectedFont': font, 'spacesExpectedWidth': width, 'spacesExpectedDensity': density})
+    if viewport_override('size')['override'] != size or viewport_override('density')['override'] != str(density):
         raise RuntimeError('Owned viewport did not apply')
     deadline = time.monotonic() + 10
     while True:
@@ -1486,7 +1486,8 @@ try:
             'readByIndependentPeer': proof['readByIndependentPeer'], 'screenTapReceived': proof['screenTapReceived'],
             'productionNodeActivated': False}, indent=2))
     elif conversation_overlays_mode:
-        prepare_viewport(width=412, height=915, font=1.0)
+        # Android 10 caps the compositor override to twice the physical display.
+        prepare_viewport(width=412, height=915, font=1.0, density=160)
         record(1)
         session = instrument('messageMenusAndEditSurviveIncomingMessagesAndRealIme', 'conversation-overlays.txt', peer_port, control_port)
         session.wait(timeout=180)
