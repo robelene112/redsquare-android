@@ -102,6 +102,8 @@ import nl.davidengelen.redsquare.ui.FrameIconButton
 import nl.davidengelen.redsquare.ui.keyboardOccupiesWindow
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicReference
 
 internal const val SHORT_SPACES_WINDOW_DP = 420
@@ -1389,6 +1391,21 @@ private class MessageRowTextStyles(val author: TextStyle, val time: TextStyle, p
     }
 }
 
+private data class MessageClock(val locale: Locale, val format: DateFormat)
+private val messageClock = ThreadLocal<MessageClock>()
+
+private fun formatSpaceMessageTime(createdAt: Long): String {
+    val locale = Locale.getDefault(Locale.Category.FORMAT)
+    val zone = TimeZone.getDefault()
+    // Lazy rows can enter the viewport without their parent recomposing after a clock setting changes.
+    val clock = messageClock.get()?.takeIf {
+        it.locale == locale && it.format.timeZone.id == zone.id && it.format.timeZone.hasSameRules(zone)
+    } ?: MessageClock(locale, DateFormat.getTimeInstance(DateFormat.SHORT, locale).apply {
+        timeZone = zone
+    }).also(messageClock::set)
+    return clock.format.format(Date(createdAt))
+}
+
 @Composable private fun rememberMessageRowTextStyles(): MessageRowTextStyles {
     val typography = MaterialTheme.typography
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -1414,7 +1431,7 @@ private class MessageRowTextStyles(val author: TextStyle, val time: TextStyle, p
     val placement = remember(message.id, list, viewportBounds) { MessageAuthorPlacement() }
     ObserveVisibleMessageAuthor(message.author, placement.visible)
     val name = registeredIdentity(message.author, observe = false).name
-    val time = remember(message.createdAt) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(message.createdAt)) }
+    val time = remember(message.createdAt) { formatSpaceMessageTime(message.createdAt) }
     val measuredBody = if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE) {
         val anchor = remember(message.id, message.text) { SpacesScaleMeasurement.anchorRow(message.id, message.text) }
         if (anchor != null) {
