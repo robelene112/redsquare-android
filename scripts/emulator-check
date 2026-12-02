@@ -7,6 +7,21 @@ if [[ "${SPACES_SCALE_SMOKE:-false}" == true || "${SPACES_SCALE_FULL:-false}" ==
 if [[ ! -f "$artifact" ]]; then echo 'Build the diagnostic APK first' >&2; exit 2; fi
 evidence="$repo_dir/.scratch/device-evidence/api-$TEST_DEVICE_API"
 mkdir -p "$evidence"
+[[ "${TEST_SCOPE:-}" == fileshare-receive && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || exit 2
+transport_probe="$evidence/transport-cutoff-injected.log"
+timeout() {
+    if [[ "${3:-}" == adb && "${4:-}" == -s ]]; then
+        if [[ "$1" == --kill-after=5 && "${6:-}" == exec-out && "${!#}" == fileshare-evidence && ! -e "$transport_probe" ]]; then
+            printf 'Injected first archive transport timeout\n' > "$transport_probe"
+            return 124
+        fi
+        if [[ "$1" == --kill-after=2 && "${6:-}" == reconnect && -e "$transport_probe" ]]; then
+            printf 'Injected targeted reconnect timeout\n' >> "$transport_probe"
+            return 124
+        fi
+    fi
+    command timeout "$@"
+}
 emulator_log="$evidence/emulator.log"
 if [[ "$TEST_DEVICE_API" == 29 ]]; then
     runtime_attempt=${PROOF_RUNTIME_ATTEMPT:-1}
