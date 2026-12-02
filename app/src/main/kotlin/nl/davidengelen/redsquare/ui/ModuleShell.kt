@@ -46,13 +46,14 @@ internal enum class AppModule(val title: Int, val icon: Int, val summary: Int) {
 @Composable
 internal fun AppHeader(node: String?, owner: String?, module: AppModule, walletEnabled: Boolean, settingsEnabled: Boolean,
     onWallet: () -> Unit, onSettings: () -> Unit, onModule: (AppModule) -> Unit, onConnectionDetails: () -> Unit,
-    blocks: NodeBlockState? = null, registryAuthority: String = SaitoRegistry.REGISTRAR, showNodeStatus: Boolean = true) {
+    blocks: NodeBlockState? = null, registryAuthority: String = SaitoRegistry.REGISTRAR, compactHeader: Boolean = false,
+    onCompactUpdate: (() -> Unit)? = null) {
     val switchLabel = stringResource(R.string.switch_app, stringResource(module.title))
     val accountLabel = stringResource(R.string.account)
     var appsOpen by remember { mutableStateOf(false) }
     var accountOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = if (showNodeStatus) 60.dp else 48.dp), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.fillMaxWidth().heightIn(min = if (compactHeader) 48.dp else 60.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
             Box(Modifier.weight(1f)) {
                 OutlinedButton(onClick = { appsOpen = true }, enabled = walletEnabled, modifier = Modifier.heightIn(min = 48.dp)
@@ -99,7 +100,10 @@ internal fun AppHeader(node: String?, owner: String?, module: AppModule, walletE
                     }
                 }
             }
-            if (node != null && !showNodeStatus) {
+            if (onCompactUpdate != null) {
+                FrameIconButton(R.drawable.ic_refresh, stringResource(R.string.preview_update_available), onClick = onCompactUpdate)
+            }
+            if (node != null && compactHeader) {
                 FrameIconButton(R.drawable.ic_info, stringResource(R.string.connection_details), onClick = onConnectionDetails)
             }
             Box {
@@ -136,7 +140,7 @@ internal fun AppHeader(node: String?, owner: String?, module: AppModule, walletE
                 }
             }
         }
-        if (node != null && showNodeStatus) TextButton(onClick = onConnectionDetails,
+        if (node != null && !compactHeader) TextButton(onClick = onConnectionDetails,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             contentPadding = PaddingValues(horizontal = 4.dp)) {
             val report = blocks?.takeIf { it.backend?.domain == node }

@@ -462,7 +462,8 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
             // room for the bottom of a message without its body.
             val compactConversation = shortWindow && showsChannel && selected != null &&
                 (channelKind == SpaceChannelKind.CHAT || channelKind == SpaceChannelKind.ANNOUNCEMENT)
-            chrome(keyboardInLayout, visibleRoom, compactRoom || compactConversation)
+            val compactHeader = compactRoom || compactConversation
+            chrome(keyboardInLayout, visibleRoom, compactHeader)
             if (channelAccessOpen && selected != null) Box(Modifier.weight(1f)) {
                 SpaceChannelAccessPage(account, state) { channelAccessRoute = null; informationOpen = true }
             }
@@ -511,7 +512,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.weight(1f).semantics { contentDescription = menu; role = Role.Button; heading(); stateDescription = title }) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp,
-                            vertical = if (compactRoom || compactConversation) 2.dp else if (compactReading) 6.dp else 12.dp), verticalAlignment = Alignment.CenterVertically,
+                            vertical = if (compactHeader) 2.dp else if (compactReading) 6.dp else 12.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Column(Modifier.weight(1f)) {
                                 Text(selected?.name ?: profile?.name.orEmpty(), style = MaterialTheme.typography.labelSmall,

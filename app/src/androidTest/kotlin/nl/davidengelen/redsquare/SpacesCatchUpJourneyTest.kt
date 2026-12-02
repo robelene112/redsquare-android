@@ -591,17 +591,29 @@ class SpacesCatchUpJourneyTest {
                 val switcher = hasContentDescription("Switch Space or channel") and hasClickAction()
                 val button = ui.onNode(switcher)
                 val acceptedMessage = "Separate proof conversation"
+                val wholeMessage = wholeMessageInViewport(acceptedMessage)
                 ui.waitUntil(25_000) {
                     button.isDisplayed() && button.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription) == "General" &&
-                        ui.onNodeWithText(acceptedMessage).isDisplayed()
+                        wholeMessage()
                 }
                 assertTarget(switcher)
                 assertTarget(hasText("Back to your communities") and hasClickAction() and
                     !hasAnyAncestor(hasScrollToNodeAction()))
                 assertTarget(hasText("Community information") and hasClickAction())
                 assertTarget(hasText("My Spaces") and hasClickAction())
-                if (viewportId == "V02" || viewportId == "V03") {
-                    assertTarget(hasText(context.getString(R.string.connection_details)) and hasClickAction())
+                if (expectedLandscape && checked.get("heightDp").asInt <= nl.davidengelen.redsquare.spaces.SHORT_SPACES_WINDOW_DP) {
+                    val details = hasText(context.getString(R.string.connection_details)) and hasClickAction()
+                    val message = ui.onNodeWithText(acceptedMessage)
+                    val readingBounds = message.getUnclippedBoundsInRoot()
+                    assertTarget(details)
+                    ui.onNode(details).performTouchInput { click() }
+                    val dialog = ui.onNode(hasText(context.getString(R.string.connection_details)) and hasAnyAncestor(isDialog()))
+                    ui.waitUntil(8_000) { dialog.isDisplayed() }
+                    ui.onNode(hasText(context.getString(R.string.done)) and hasClickAction() and hasAnyAncestor(isDialog()))
+                        .performTouchInput { click() }
+                    ui.waitUntil(8_000) { !dialog.isDisplayed() && wholeMessage() }
+                    assertEquals(readingBounds, message.getUnclippedBoundsInRoot())
+                    checked.addProperty("returnedFromConnectionDetails", true)
                 }
                 val stableBounds = button.getUnclippedBoundsInRoot()
                 val switcherDescription = By.desc("Switch Space or channel")
@@ -619,7 +631,7 @@ class SpacesCatchUpJourneyTest {
                 assertTarget(drawerClose)
                 captureNativeScreen(observations.resolve("drawer.png"))
                 observeSystemDrawerBack(activity, observations) {
-                    !ui.onNodeWithText("Your communities").isDisplayed() && button.isDisplayed()
+                    !ui.onNodeWithText("Your communities").isDisplayed() && button.isDisplayed() && wholeMessage()
                 }
                 assertEquals(stableBounds, button.getUnclippedBoundsInRoot())
                 if (viewportId == "V04" || viewportId == "V05") {
@@ -832,10 +844,15 @@ class SpacesCatchUpJourneyTest {
     }
 
     private fun waitForWholeMessage(label: String) {
+        val wholeMessage = wholeMessageInViewport(label)
+        ui.waitUntil(25_000) { wholeMessage() }
+    }
+
+    private fun wholeMessageInViewport(label: String): () -> Boolean {
         val messageText = hasText(label)
         val body = ui.onNode(messageText)
         val list = ui.onNode(hasScrollToIndexAction() and hasAnyDescendant(messageText))
-        ui.waitUntil(25_000) {
+        return {
             if (!body.isDisplayed() || !list.isDisplayed()) false else {
                 val message = body.getUnclippedBoundsInRoot()
                 val viewport = list.getUnclippedBoundsInRoot()

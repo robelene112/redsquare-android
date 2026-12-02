@@ -752,6 +752,7 @@ class MainActivity : ComponentActivity() {
                     fun closeWallet() {
                         walletExport.cancel(); walletImport.cancel(); walletOpen = false
                     }
+                    val viewBetaUpdate = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PreviewUpdates.REVIEW_PAGE))) }
                     val renderAppHeader: @Composable (Boolean, Boolean) -> Unit = { hideForKeyboard, compactHeader ->
                         val navigationEnabled = !postNavigation.transitioning && !savingBackend &&
                             !walletImport.busy && !walletExport.busy
@@ -774,7 +775,8 @@ class MainActivity : ComponentActivity() {
                                 if (walletOpen) closeWallet()
                                 settingsOpen = false; settingsCategory = null
                             } },
-                            onConnectionDetails = { connectionDetailsOpen = true }, blocks = nodeBlock, showNodeStatus = !compactHeader,
+                            onConnectionDetails = { connectionDetailsOpen = true }, blocks = nodeBlock, compactHeader = compactHeader,
+                            onCompactUpdate = viewBetaUpdate.takeIf { compactHeader && updateAvailable },
                             registryAuthority = visibleBackend?.let { RegistryAuthority.fromIntent(intent, FeedEndpoints.fromIntent(intent, it)) }
                                 ?: nl.davidengelen.redsquare.saito.SaitoRegistry.REGISTRAR)
                         nl.davidengelen.redsquare.ui.InlineStatus(
@@ -798,9 +800,7 @@ class MainActivity : ComponentActivity() {
                             activeCall(roomInView, keyboardVisible || (module == AppModule.SPACES && hideModuleHeader), false)
                         InlineStatus(if (talkReturnExpired) stringResource(R.string.talk_return_expired) else null, StatusTone.INFO)
                         nl.davidengelen.redsquare.ui.BetaUpdateNotice(
-                            updateAvailable && !keyboardVisible && !hideModuleHeader && !compactHeader) {
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PreviewUpdates.REVIEW_PAGE)))
-                        }
+                            updateAvailable && !keyboardVisible && !hideModuleHeader && !compactHeader, onOpen = viewBetaUpdate)
                         if (publishingAgreement.savedNotice) Text(stringResource(R.string.publishing_saved),
                             Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
                         if (module == AppModule.RED_SQUARE && isHome && !usernameOpen && !keyboardVisible) {
