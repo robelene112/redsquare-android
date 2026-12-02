@@ -963,6 +963,20 @@ try:
                     raise RuntimeError('Native landscape restore with missing keys did not complete')
                 finish_record(*movies[-1])
                 observations['V14']['missingKeyRestorePassed'] = True
+            except (RuntimeError, subprocess.TimeoutExpired):
+                captures = {
+                    'activities': ('logcat', '-d', '-b', 'events', '-t', '1000'),
+                    'credential': ('logcat', '-d', '-b', 'system', '-t', '1000', '-s',
+                                   'ActivityTaskManager', 'ActivityManager', 'BiometricService',
+                                   'BiometricPrompt', 'KeyguardManager'),
+                }
+                for name, args in captures.items():
+                    try:
+                        output = adb(*args, check=False)
+                        (evidence / f'V14-recovery-{name}.log').write_bytes(output.stdout[-524288:] + output.stderr[-4096:])
+                    except (OSError, subprocess.SubprocessError) as failure:
+                        print(f'V14 recovery {name} diagnostic unavailable: {type(failure).__name__}', file=sys.stderr)
+                raise
             finally:
                 backup = adb('exec-out', 'run-as', pkg, 'tar', '-C', 'cache', '-cf', '-',
                              'protected-recovery-evidence', check=False, timeout=30)
