@@ -325,7 +325,7 @@ reconnect_fileshare_capture() {
     fi
     # A transport can stay offline even after the host requests a reconnect.
     # Only restart the isolated CI runner's host daemon, after checking its devices.
-    [[ "${GITHUB_ACTIONS:-}" == true ]] || return 1
+    [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || return 1
     attached=$(timeout --kill-after=2 8 adb devices | awk 'NR > 1 && NF { print $1 }') || return $?
     [[ -z "$attached" || "$attached" == "$serial" ]] || return 1
     printf 'Restarting the isolated host ADB server\n' >> "$log"
@@ -358,13 +358,19 @@ verify_group_chat_native() {
     serial=$(timeout 15 adb get-serialno)
     [[ "$serial" == emulator-* ]] || { echo 'An isolated emulator is required' >&2; exit 1; }
     local test_class=$1 seconds=$2 prefix=$3 capture=$4 native_exit=0 capture_exit=0 native_passed=false
-    local capture_token boot_identity
+    local archive="$evidence/$capture.tar" capture_log="$evidence/$prefix-capture-status.log"
+    local adb_log="$evidence/$prefix-capture-adb.log" capture_token boot_identity boot_exit=0
     local -a capture_arguments=()
     if [[ "$capture" == fileshare-evidence ]]; then
         IFS= read -r capture_token < /proc/sys/kernel/random/uuid
         capture_arguments=(-e fileshareCaptureToken "$capture_token")
-        boot_identity=$(fileshare_boot_id "$serial") || return $?
-        [[ "$boot_identity" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || return 1
+        boot_identity=$(fileshare_boot_id "$serial" 2>> "$adb_log") || boot_exit=$?
+        printf 'bootProbeExit=%s\n' "$boot_exit" > "$capture_log"
+        [[ "$boot_exit" == 0 ]] || return "$boot_exit"
+        if [[ ! "$boot_identity" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
+            printf 'Unexpected emulator boot identity format\n' >> "$adb_log"
+            return 1
+        fi
     fi
     timeout "$seconds" adb -s "$serial" shell am instrument -w -r \
         -e class "nl.davidengelen.redsquare.$test_class" \
@@ -390,13 +396,12 @@ verify_group_chat_native() {
         timeout 10 adb -s "$serial" shell df -k /data > "$evidence/$prefix-failure-storage.log" 2>&1 || true
         timeout 10 adb -s "$serial" shell cat /proc/meminfo > "$evidence/$prefix-failure-memory.log" 2>&1 || true
     fi
-    local archive="$evidence/$capture.tar" capture_log="$evidence/$prefix-capture-status.log"
     if [[ "$capture" == fileshare-evidence ]]; then
         # All Fileshare classes append to the same cache directory. Preserve the
         # prior complete export if the connection drops after instrumentation.
-        local stream="$evidence/$prefix-first.tar.partial" adb_log="$evidence/$prefix-capture-adb.log"
+        local stream="$evidence/$prefix-first.tar.partial"
         capture_fileshare_archive "$serial" "$stream" "$adb_log" || capture_exit=$?
-        printf 'firstCaptureExit=%s\n' "$capture_exit" > "$capture_log"
+        printf 'firstCaptureExit=%s\n' "$capture_exit" >> "$capture_log"
         if [[ "$capture_exit" == 124 || "$capture_exit" == 137 ]] ||
             { [[ "$capture_exit" != 0 ]] && grep -Fq 'device offline' "$adb_log"; }; then
             local reconnect_exit=0 recovered_boot

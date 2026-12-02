@@ -176,8 +176,10 @@ class SpacesJourneyTest {
         val original = "Native overlay original"
         val edited = "Preserved native edit while the live conversation moves"
         val reactionText = "Native reaction details original"
-        launch().use { activity -> withFailureCapture({ capture("overlay-failure") }) {
-            switchModule("Red Square", "Spaces", useAccessibilityAction = true)
+        var touchModeToRestore: Boolean? = null
+        val restoreTouchMode = AutoCloseable { touchModeToRestore?.let(instrumentation::setInTouchMode) }
+        restoreTouchMode.use { launch().use { activity -> withFailureCapture({ capture("overlay-failure") }) {
+            switchModule("Red Square", "Spaces", useSystemTap = true)
             ui.waitUntil(15_000) { ui.onNode(hasText("Create a Space") and hasClickAction() and isEnabled()).isDisplayed() }
             ui.onNode(hasText("Create a Space") and hasClickAction()).performClick()
             ui.onNodeWithText("Space name").performTextInput("Stable native message overlays")
@@ -263,14 +265,12 @@ class SpacesJourneyTest {
             assertEquals(412, reactionViewport.screenWidthDp)
             assertEquals(1f, reactionViewport.fontScale, 0.01f)
             val addReaction = rowAction(reactionText, context.getString(R.string.spaces_add_reaction))
+            ui.waitUntil(5_000) { addReaction.isDisplayed() }
             val reactionLookup = JsonObject().apply { addProperty("space", space); addProperty("text", reactionText) }
             var originalReactionMessage: JsonObject? = null
             ui.waitUntil(15_000) {
-                if (originalReactionMessage == null) {
-                    try { originalReactionMessage = command("message-observation", reactionLookup) }
-                    catch (_: AssertionError) { return@waitUntil false }
-                }
-                addReaction.isDisplayed()
+                try { originalReactionMessage = command("message-observation", reactionLookup); true }
+                catch (_: AssertionError) { false }
             }
             val acceptedReactionMessage = requireNotNull(originalReactionMessage)
             assertEquals(0, acceptedReactionMessage.getAsJsonArray("reactions").size())
@@ -280,9 +280,8 @@ class SpacesJourneyTest {
             val allReactions = rowAction(reactionText, context.getString(R.string.spaces_all_reactions))
             firstChip.assertDoesNotExist()
             allReactions.assertDoesNotExist()
-            var wasInTouchMode = true
-            activity.onActivity { wasInTouchMode = it.window.decorView.isInTouchMode }
-            val reactionMessage = try {
+            activity.onActivity { touchModeToRestore = it.window.decorView.isInTouchMode }
+            val reactionMessage = run {
                 instrumentation.setInTouchMode(false)
                 ui.waitUntil(5_000) {
                     var keyboardMode = false
@@ -310,8 +309,8 @@ class SpacesJourneyTest {
                     allReactions.fetchSemanticsNode().boundsInRoot.top >= firstChip.fetchSemanticsNode().boundsInRoot.bottom)
                 capture("overlay-wrapped-reaction-focus")
                 expanded
-            } finally { instrumentation.setInTouchMode(wasInTouchMode) }
-            allReactions.performClick()
+            }
+            allReactions.performTouchInput { click() }
             ui.waitUntil(10_000) { ui.onNode(hasText("Reactions") and hasAnyAncestor(isDialog())).isDisplayed() }
             capture("overlay-04-reaction-details")
             command("populate", JsonObject().apply { addProperty("space", space); addProperty("from", 68); addProperty("count", 60) })
@@ -380,7 +379,7 @@ class SpacesJourneyTest {
                 add("deletedMessage", deleted)
                 addProperty("activityRecreated", true); addProperty("incomingBeforeEdit", 60); add("incomingDuringIme", incoming); add("androidConsumptionWhileImeOpen", consumed); addProperty("incomingDuringDetails", 60)
             }.toString())
-        } }
+        } } }
     }
 
     @Test fun pinsOpenTheirExactRootAndThreadWhilePreservingWriting() {
@@ -779,10 +778,11 @@ class SpacesJourneyTest {
         }
     private fun communityRow(name: String) = ui.onNode(onScreenCommunity(name))
     private fun openSpaces(current: String) = switchModule(current, "Spaces")
-    private fun switchModule(current: String, next: String, useAccessibilityAction: Boolean = false) {
+    private fun switchModule(current: String, next: String, useSystemTap: Boolean = false) {
         val reveal = appNavigationRevealAction()
         val revealedHosts = mutableSetOf<Int>()
-        val switch = ui.onNode(hasContentDescription("Switch app: $current") and isEnabled())
+        val switchLabel = "Switch app: $current"
+        val switch = ui.onNode(hasContentDescription(switchLabel) and isEnabled())
         var previousBounds: androidx.compose.ui.geometry.Rect? = null
         // The cold header and a masked reading header can both expose the
         // switcher before it is ready to receive a real tap.
@@ -797,7 +797,14 @@ class SpacesJourneyTest {
             settled
         }
         switch.assertIsDisplayed()
-        if (useAccessibilityAction) switch.assertHasClickAction().performClick() else switch.performTouchInput { click() }
+        if (useSystemTap) {
+            val device = UiDevice.getInstance(instrumentation)
+            val label = checkNotNull(device.findObject(androidx.test.uiautomator.By.desc(switchLabel)))
+            val button = if (label.isClickable) label else checkNotNull(label.parent)
+            val bounds = button.visibleBounds
+            check(button.isEnabled && button.isClickable && !bounds.isEmpty &&
+                device.click(bounds.centerX(), bounds.centerY()))
+        } else switch.performTouchInput { click() }
         val target = hasText(next) and hasClickAction() and hasAnyAncestor(isPopup() or isDialog())
         ui.waitUntil(5_000) { ui.onAllNodes(target).fetchSemanticsNodes().size == 1 }
         ui.onNode(target).performScrollTo().assertIsEnabled().performClick()
