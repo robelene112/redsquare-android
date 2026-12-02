@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.shape.CircleShape
@@ -52,6 +53,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -72,6 +74,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -849,6 +852,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         val canReactToMessages = selected.canReact
                         val bodyToReveal = requestedBody ?: automaticBody
                         val inThread = threadParent != null
+                        val rowTextStyles = rememberMessageRowTextStyles()
                         if (state.messages.isEmpty() && !state.contentLoaded) Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().padding(AppSpacing.screen), contentAlignment = Alignment.Center) {
                             if (state.refreshing) CircularProgressIndicator(Modifier.size(28.dp))
                             else Text(stringResource(R.string.spaces_history_not_loaded), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -867,7 +871,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 val accepted = !message.pending && !message.rejected && !message.cancelled
                                 val own = message.author == account.ownerKey
                                 val showBody = message.id == bodyToReveal
-                                MessageRow(message, canRestoreDraft,
+                                MessageRow(message, canRestoreDraft, rowTextStyles,
                                     viewportBounds = conversationBounds, list = list,
                                     bodyModifier = if (showBody) Modifier.bringIntoViewRequester(messageBody) else Modifier,
                                     restore = { account.restoreUnsentDraft(message.id) },
@@ -1374,7 +1378,33 @@ private fun LazyListState.isMessageVisible(messageId: String): Boolean = Snapsho
     }
 }
 
-@Composable private fun MessageRow(message: SpaceClient.Message, canRestore: Boolean, viewportBounds: LayoutBoundsHolder,
+@Immutable
+private class MessageRowTextStyles(val author: TextStyle, val time: TextStyle, private val body: TextStyle,
+    private val unavailableBody: TextStyle, private val deletedBody: TextStyle, private val unavailableDeletedBody: TextStyle) {
+    fun contentStyle(deleted: Boolean, hasText: Boolean) = when {
+        deleted && !hasText -> unavailableDeletedBody
+        deleted -> deletedBody
+        !hasText -> unavailableBody
+        else -> body
+    }
+}
+
+@Composable private fun rememberMessageRowTextStyles(): MessageRowTextStyles {
+    val typography = MaterialTheme.typography
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val contentColor = LocalContentColor.current
+    return remember(typography, onSurface, onSurfaceVariant, contentColor) {
+        // Resolve the same color precedence as Material Text once for the list.
+        fun TextStyle.withColor(explicit: Color = Color.Unspecified): TextStyle =
+            merge(color = explicit.takeOrElse { color.takeOrElse { contentColor } })
+        MessageRowTextStyles(typography.titleSmall.withColor(), typography.labelSmall.withColor(),
+            typography.bodyLarge.withColor(onSurface), typography.bodyLarge.withColor(onSurfaceVariant),
+            typography.bodySmall.withColor(onSurface), typography.bodySmall.withColor(onSurfaceVariant))
+    }
+}
+
+@Composable private fun MessageRow(message: SpaceClient.Message, canRestore: Boolean, textStyles: MessageRowTextStyles, viewportBounds: LayoutBoundsHolder,
     list: LazyListState, bodyModifier: Modifier, restore: () -> Unit,
     reply: (() -> Unit)?, canEdit: Boolean, canRemove: Boolean, canReport: Boolean, canCopyLink: Boolean, canCancel: Boolean, openOverlay: (MessageOverlay) -> Unit,
     cancelChange: ((String, (Boolean) -> Unit) -> Unit)?, react: ((String) -> Unit)?, savingReaction: String?, working: Boolean) {
@@ -1414,20 +1444,19 @@ private fun LazyListState.isMessageVisible(messageId: String): Boolean = Snapsho
         ProfileAvatar(message.author, Modifier.size(38.dp), observe = false)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                BasicText(name, Modifier.weight(1f), style = textStyles.author)
                 if (canEdit || canRemove || canReport || canCopyLink || savedEdit != null || message.pinChange != null)
                     FrameIconButton(R.drawable.ic_more, stringResource(R.string.spaces_message_actions)) { openOverlay(MessageOverlay.ACTIONS) }
             }
-            Text(message.text ?: stringResource(if (message.deleted) R.string.spaces_message_deleted else if (message.missingKeys) R.string.spaces_missing_keys else R.string.spaces_message_unavailable),
+            BasicText(message.text ?: stringResource(if (message.deleted) R.string.spaces_message_deleted else if (message.missingKeys) R.string.spaces_missing_keys else R.string.spaces_message_unavailable),
                 modifier = if (message.deleted) measuredBody.testTag("spaces-deleted-${message.id}") else measuredBody,
-                style = if (message.deleted) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyLarge,
-                color = if (message.text != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                style = textStyles.contentStyle(message.deleted, message.text != null))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(if (message.cancelled) stringResource(R.string.spaces_send_cancelled)
+                BasicText(if (message.cancelled) stringResource(R.string.spaces_send_cancelled)
                     else if (message.rejected) stringResource(R.string.spaces_not_sent)
                     else if (message.pending) stringResource(if (message.attempted) R.string.spaces_unconfirmed else R.string.spaces_message_waiting_connection)
                     else if (message.edited && !message.deleted) stringResource(R.string.spaces_edited_at, time) else time,
-                    style = MaterialTheme.typography.labelSmall)
+                    style = textStyles.time)
                 if (!message.deleted && (message.pinned || message.pinChange != null)) {
                     val status = message.pinChange?.let(::pinChangeLabel) ?: R.string.spaces_pinned
                     Icon(painterResource(R.drawable.ic_pin), stringResource(status), Modifier.size(14.dp),
