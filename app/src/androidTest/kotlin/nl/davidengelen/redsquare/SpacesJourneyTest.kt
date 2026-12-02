@@ -74,7 +74,11 @@ class SpacesJourneyTest {
                     closeKeyboard(activity)
                     editor.assertEditableTextEquals(text)
                     ui.onNode(hasText("Send") and hasClickAction()).assertIsEnabled()
-                        .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { action -> check(action()) }
+                        .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { action ->
+                            check(action())
+                            // Dispatch the second tap before the first approval can return to the UI thread.
+                            check(action())
+                        }
                     val parameters = JsonObject().apply { addProperty("space", invitation.get("space").asString); addProperty("text", text) }
                     var observation = JsonObject()
                     val deadline = SystemClock.uptimeMillis() + 15_000

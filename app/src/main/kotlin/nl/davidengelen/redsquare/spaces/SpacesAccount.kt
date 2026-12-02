@@ -104,6 +104,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
     private val urgentOutbox = ConcurrentHashMap.newKeySet<String>()
     private val closed = AtomicBoolean()
     private val selection = AtomicLong()
+    private val protectedSendApproval = AtomicLong(-1)
     private val navigationVersion = AtomicLong()
     private val navigationChanges = Any()
     private var referenceRequest: Job? = null
@@ -1204,16 +1205,24 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
             trace("protected-send clicked matches=$matches hasDraft=${before.draft.isNotBlank()} working=${before.working}")
             if (!matches || before.working || selection.get() != version) return
             val draft = before.composerDraft() ?: return
+            if (protectedSendApproval.getAndSet(version) == version) {
+                trace("protected-send approval already pending")
+                return
+            }
             draft to version
         }
         scope.launch {
-            val allowed = withContext(Dispatchers.Main.immediate) { beforePublishing() }
-            synchronized(navigationChanges) {
-                val current = mutable.value
-                val sameRoute = selection.get() == version && wasVisible.get() && current.target() == draft.target &&
-                    current.current?.protectedChat != null
-                trace("protected-send permission=$allowed sameRoute=$sameRoute")
-                if (allowed && sameRoute) queueSend(draft)
+            try {
+                val allowed = withContext(Dispatchers.Main.immediate) { beforePublishing() }
+                synchronized(navigationChanges) {
+                    val current = mutable.value
+                    val sameRoute = selection.get() == version && wasVisible.get() && current.target() == draft.target &&
+                        current.current?.protectedChat != null
+                    trace("protected-send permission=$allowed sameRoute=$sameRoute")
+                    if (allowed && sameRoute) queueSend(draft)
+                }
+            } finally {
+                protectedSendApproval.compareAndSet(version, -1)
             }
         }
     }
