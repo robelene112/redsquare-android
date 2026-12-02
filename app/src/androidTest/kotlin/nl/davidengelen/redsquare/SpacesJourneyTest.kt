@@ -6,6 +6,8 @@ import android.content.Intent
 import android.os.Build
 import android.os.Process
 import android.os.SystemClock
+import android.view.KeyEvent
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -256,13 +258,21 @@ class SpacesJourneyTest {
             ui.waitUntil(10_000) { ui.onNode(hasContentDescription("Send message") and isEnabled()).isDisplayed() }
             ui.onNodeWithContentDescription("Send message").performClick(); closeKeyboard(activity)
             ui.waitUntil(15_000) { ui.onNodeWithText(reactionText).isDisplayed() }
+            val addReaction = rowAction(reactionText, context.getString(R.string.spaces_add_reaction))
+            ui.waitUntil(5_000) { addReaction.isDisplayed() }
+            check(UiDevice.getInstance(instrumentation).pressKeyCode(KeyEvent.KEYCODE_TAB))
+            addReaction.performSemanticsAction(SemanticsActions.RequestFocus) { check(it()) }
+            val reactionActionId = addReaction.assertIsFocused().fetchSemanticsNode().id
             var reactionMessage = JsonObject()
             ui.waitUntil(15_000) {
                 try { reactionMessage = command("react-to-message", JsonObject().apply { addProperty("space", space); addProperty("text", reactionText) }); true }
                 catch (_: AssertionError) { false }
             }
-            ui.waitUntil(15_000) { ui.onNode(hasText(context.getString(R.string.spaces_all_reactions)) and hasClickAction()).isDisplayed() }
-            ui.onNode(hasText(context.getString(R.string.spaces_all_reactions)) and hasClickAction()).performClick()
+            val allReactions = rowAction(reactionText, context.getString(R.string.spaces_all_reactions))
+            ui.waitUntil(15_000) { allReactions.isDisplayed() }
+            assertEquals(reactionActionId, addReaction.assertIsFocused().fetchSemanticsNode().id)
+            capture("overlay-first-reaction-focus")
+            allReactions.performClick()
             ui.waitUntil(10_000) { ui.onNode(hasText("Reactions") and hasAnyAncestor(isDialog())).isDisplayed() }
             capture("overlay-04-reaction-details")
             command("populate", JsonObject().apply { addProperty("space", space); addProperty("from", 68); addProperty("count", 60) })
@@ -324,6 +334,7 @@ class SpacesJourneyTest {
             File(evidence, "overlay-results.json").writeText(JsonObject().apply {
                 addProperty("pid", Process.myPid()); addProperty("imeBottom", ime)
                 add("editedMessage", observed); add("reactedMessage", reactionObserved)
+                addProperty("reactionActionFocusRetained", true)
                 addProperty("readingBefore", readingBefore); addProperty("readingAfter", readingAfter)
                 add("readingIncoming", readingIncoming); add("readingConsumption", readingConsumption)
                 add("deletedMessage", deleted)

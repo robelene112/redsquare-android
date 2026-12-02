@@ -43,7 +43,9 @@ import nl.davidengelen.redsquare.feed.LocalPostNavigation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutBoundsHolder
+import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
@@ -74,6 +76,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -1687,7 +1691,6 @@ private fun pinChangeLabel(change: SpaceClient.PinChange): Int = when {
 
 private val spaceReactionChoices = listOf("👍", "❤️", "🔥", "🎉", "🚀", "😂", "🤔", "👀")
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable private fun MessageReactions(message: SpaceClient.Message, react: ((String) -> Unit)?, savingReaction: String?, reply: (() -> Unit)?,
     openPicker: () -> Unit, openDetails: () -> Unit) {
     if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE) {
@@ -1706,33 +1709,29 @@ private val spaceReactionChoices = listOf("👍", "❤️", "🔥", "🎉", "�
     }
     val hasMore = message.reactionsHaveMore || shown.size < message.reactions.size
     val choose: ((String) -> Unit)? = react?.let { action -> { emoji -> lastChoice = emoji; action(emoji) } }
-    val actions: @Composable () -> Unit = {
-        shown.forEach { reaction -> key(reaction.emoji) {
-            ReactionChip(reaction, choose.takeIf { savingReaction == null }, pending = savingReaction == reaction.emoji)
-        } }
-        if (react != null) {
-            if (savingReaction != null && savingReaction !in available) {
-                val saving = stringResource(R.string.spaces_saving_reaction)
-                Box(Modifier.size(48.dp).semantics { stateDescription = saving }, contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+    Layout(
+        modifier = Modifier.fillMaxWidth().animateContentSize(tween(AppSpacing.transitionMillis)),
+        measurePolicy = ReactionFooterMeasure,
+        content = {
+            shown.forEach { reaction ->
+                key(reaction.emoji) {
+                    ReactionChip(reaction, choose.takeIf { savingReaction == null }, pending = savingReaction == reaction.emoji)
                 }
-            } else FrameIconButton(R.drawable.ic_reaction_add, stringResource(R.string.spaces_add_reaction),
-                enabled = savingReaction == null, onClick = openPicker)
-        }
-        if (reply != null) ThreadReplyButton(message.replyCount, reply)
-        if (hasMore) TextButton(onClick = openDetails,
-            modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.spaces_all_reactions)) }
-    }
-    val configuration = LocalConfiguration.current
-    val plainActionsFit = shown.isEmpty() && !hasMore && message.replyCount == 0L &&
-        configuration.screenWidthDp >= 400 && configuration.fontScale <= 1.3f
-    val spacing = Arrangement.spacedBy(6.dp)
-    // Keep the size animation outside the layout so the first reaction can add a second row.
-    Box(Modifier.fillMaxWidth().animateContentSize(tween(AppSpacing.transitionMillis))) {
-        if (plainActionsFit) Row(Modifier.fillMaxWidth(), horizontalArrangement = spacing) { actions() }
-        else FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = spacing,
-            verticalArrangement = Arrangement.spacedBy(4.dp)) { actions() }
-    }
+            }
+            if (react != null) {
+                if (savingReaction != null && savingReaction !in available) {
+                    val saving = stringResource(R.string.spaces_saving_reaction)
+                    Box(Modifier.size(48.dp).semantics { stateDescription = saving }, contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    }
+                } else FrameIconButton(R.drawable.ic_reaction_add, stringResource(R.string.spaces_add_reaction),
+                    enabled = savingReaction == null, onClick = openPicker)
+            }
+            if (reply != null) ThreadReplyButton(message.replyCount, reply)
+            if (hasMore) TextButton(onClick = openDetails,
+                modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.spaces_all_reactions)) }
+        },
+    )
     val incomplete = !message.reactionsComplete
     var hasShownIncomplete by remember(message.id) { mutableStateOf(incomplete) }
     if (incomplete || hasShownIncomplete) {
@@ -1745,6 +1744,37 @@ private val spaceReactionChoices = listOf("👍", "❤️", "🔥", "🎉", "�
             Text(stringResource(R.string.spaces_reactions_not_complete), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+// Measure only the actions this message actually has and retain their composition
+// when an incoming chip adds another line.
+private val ReactionFooterMeasure = MeasurePolicy { measurables, constraints ->
+    val horizontalGap = 6.dp.roundToPx()
+    val verticalGap = 4.dp.roundToPx()
+    val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+    val actions = measurables.map { it.measure(childConstraints) }
+    val left = IntArray(actions.size)
+    val top = IntArray(actions.size)
+    var rowEnd = 0
+    var rowTop = 0
+    var rowHeight = 0
+    var widestRow = 0
+    actions.forEachIndexed { index, action ->
+        if (rowEnd > 0 && action.width > constraints.maxWidth - rowEnd - horizontalGap) {
+            rowTop += rowHeight + verticalGap
+            rowEnd = 0
+            rowHeight = 0
+        }
+        val start = if (rowEnd == 0) 0 else rowEnd + horizontalGap
+        left[index] = start
+        top[index] = rowTop
+        rowEnd = start + action.width
+        rowHeight = maxOf(rowHeight, action.height)
+        widestRow = maxOf(widestRow, rowEnd)
+    }
+    layout(constraints.constrainWidth(widestRow), constraints.constrainHeight(rowTop + rowHeight)) {
+        actions.forEachIndexed { index, action -> action.placeRelative(left[index], top[index]) }
     }
 }
 
