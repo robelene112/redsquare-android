@@ -1438,7 +1438,7 @@ SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt$$ExternalSyntheticLambda86;->
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt$$ExternalSyntheticLambda87;-><init>()V
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt$$ExternalSyntheticLambda87;->invoke()Ljava/lang/Object;
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt$$ExternalSyntheticLambda9;-><init>(Lnl/davidengelen/redsquare/spaces/SpaceClient$Message;ZLandroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;ZZZZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Ljava/lang/String;ZII)V
-SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt$AvailabilityNotice$1;-><init>(Ljava/lang/Integer;Lnl/davidengelen/redsquare/spaces/SpacesAccount$Availability;Lkotlin/jvm/functions/Function0;Z)V
+SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt$AvailabilityNotice$1;-><init>(Ljava/lang/Integer;Lnl/davidengelen/redsquare/spaces/SpacesAccount$Availability;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/State;)V
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt$InvitationSheet$1$1;-><init>(Landroidx/compose/runtime/MutableState;Landroidx/compose/runtime/MutableState;Lkotlin/coroutines/Continuation;)V
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt$InvitationSheet$1$1;->create(Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Lkotlin/coroutines/Continuation;
 SPLnl/davidengelen/redsquare/spaces/SpacesScreenKt$InvitationSheet$1$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
