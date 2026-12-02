@@ -689,13 +689,20 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         }
                         val conversationBounds = remember(list) { LayoutBoundsHolder() }
                         var initialPage by remember { mutableStateOf(true) }
-                        var focusedLatestBody by remember { mutableStateOf<String?>(null) }
-                        val latestMessage = state.messages.lastOrNull()
-                        val initialReadingBody = latestMessage?.id?.takeIf {
-                            (compactConversation || compactReading && threadParent != null) &&
-                                !state.exactDestination && state.anchor == null
+                        var latestBodyView by remember { mutableStateOf<LatestBodyView?>(null) }
+                        val compactLatest = state.messages.lastOrNull()?.id?.takeIf {
+                            compactConversation || compactReading && threadParent != null
                         }
-                        val holdLatestBody = focusedLatestBody != null && focusedLatestBody == latestMessage?.id
+                        val gestureLatest by rememberUpdatedState(compactLatest)
+                        val holdLatestBody = latestBodyView?.let { it.id == compactLatest && it.holding } == true
+                        val automaticBody = compactLatest?.takeIf {
+                            state.followingLatest && latestBodyView?.id != it &&
+                                (!initialPage || state.anchor == null && !state.exactDestination)
+                        }
+                        val requested = state.scrollToMessage
+                        val requestedBody = requested?.takeIf {
+                            it.showBody || state.followingLatest && it.id == compactLatest
+                        }?.id
                         var autoScrolling by remember { mutableStateOf(false) }
                         var lastRead by remember { mutableStateOf<Long?>(null) }
                         val latestMessages by rememberUpdatedState(remember(state.messages) { state.messages.associateBy { it.id } })
@@ -728,7 +735,10 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                     if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE) SpacesScaleMeasurement.scrolling(moving)
                                 }
                                 if (viewport.automatic) userScrolling = false else {
-                                    if (viewport.scrolling) userScrolling = true
+                                    if (viewport.scrolling && !userScrolling) {
+                                        userScrolling = true
+                                        gestureLatest?.let { latestBodyView = LatestBodyView(it, holding = false) }
+                                    }
                                     // Row acceptance, reactions and IME resizing can move
                                     // the viewport without an intentional reading gesture.
                                     // Queued rows lack a durable position. A drag
@@ -743,18 +753,26 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 }
                             }
                         }
-                        LaunchedEffect(state.messages.map { it.id }, state.messages.lastOrNull(), state.scrollToMessage, state.followingLatest, keyboardBottom, viewportSize, overlayMode, pinsOpen, leadingItems) {
+                        LaunchedEffect(state.messages.map { it.id }, state.messages.lastOrNull(), requested, state.followingLatest,
+                            compactLatest, keyboardBottom, viewportSize, overlayMode, pinsOpen, leadingItems) {
                             if (overlayMode != null || pinsOpen) return@LaunchedEffect
-                            val requested = state.scrollToMessage
                             val requestedIndex = state.messages.indexOfFirst { it.id == requested?.id }
+                            suspend fun showLatestBody(id: String) {
+                                messageBody.bringIntoView()
+                                // Keep the text in view while its actions are below the fold.
+                                // A reader's next deliberate scroll hands bottom tracking back.
+                                latestBodyView = LatestBodyView(id, holding = list.canScrollForward)
+                            }
                             if (requestedIndex >= 0) {
-                                focusedLatestBody = null
                                 autoScrolling = true
-                                val destinationIndex = leadingItems +
-                                    if (state.followingLatest && requestedIndex == state.messages.lastIndex) state.messages.size else requestedIndex
+                                val destinationIndex = leadingItems + if (requestedBody == null &&
+                                    state.followingLatest && requestedIndex == state.messages.lastIndex) state.messages.size else requestedIndex
                                 try {
                                     list.animateScrollToItem(destinationIndex)
-                                    if (requested?.showBody == true) messageBody.bringIntoView()
+                                    if (requestedBody != null) {
+                                        if (requestedBody == compactLatest) showLatestBody(requestedBody)
+                                        else messageBody.bringIntoView()
+                                    }
                                 } finally { autoScrolling = false }
                                 initialPage = false
                                 account.consumeScrollTarget(requireNotNull(requested))
@@ -766,19 +784,15 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 try {
                                     val initialTarget = when {
                                         index >= 0 -> index
-                                        initialReadingBody != null -> state.messages.lastIndex
+                                        automaticBody != null -> state.messages.lastIndex
                                         else -> state.messages.size
                                     }
                                     list.scrollToItem(leadingItems + initialTarget, if (index >= 0) state.anchor?.offset ?: 0 else 0)
-                                    // A large row can put its text above the final spacer.
-                                    if (initialReadingBody != null) {
-                                        messageBody.bringIntoView()
-                                        focusedLatestBody = initialReadingBody
-                                    }
+                                    if (automaticBody != null) showLatestBody(automaticBody)
                                 }
                                 finally { autoScrolling = false }
                                 initialPage = false
-                                if (initialReadingBody != null) return@LaunchedEffect
+                                if (automaticBody != null) return@LaunchedEffect
                             } else if (state.messages.isNotEmpty() && state.followingLatest && !holdLatestBody) {
                                 // A replaced automatic animation may still be unwinding.
                                 // Keep the follow request until idle; a deliberate scroll
@@ -786,7 +800,14 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 snapshotFlow { list.isScrollInProgress }.first { !it }
                                 if (!latestFollowing || overlayMode != null || pinsModal) return@LaunchedEffect
                                 autoScrolling = true
-                                try { list.animateScrollToItem(leadingItems + state.messages.size) } finally { autoScrolling = false }
+                                try {
+                                    if (automaticBody == null) list.animateScrollToItem(leadingItems + state.messages.size)
+                                    else {
+                                        list.animateScrollToItem(leadingItems + state.messages.lastIndex)
+                                        showLatestBody(automaticBody)
+                                    }
+                                } finally { autoScrolling = false }
+                                if (automaticBody != null) return@LaunchedEffect
                             }
                             if (state.messages.isNotEmpty() && latestFollowing && !holdLatestBody) {
                                 // Reaction chips can still be expanding after a message
@@ -822,8 +843,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                             items(state.messages, key = { it.id }) { message ->
                                 val accepted = !message.pending && !message.rejected && !message.cancelled
                                 val own = message.author == account.ownerKey
-                                val requestedBody = state.scrollToMessage?.takeIf { it.showBody }?.id
-                                val showBody = message.id == (requestedBody ?: initialReadingBody?.takeIf { initialPage })
+                                val showBody = message.id == (requestedBody ?: automaticBody)
                                 MessageRow(message, state.draft.isEmpty() && !state.working,
                                     viewportBounds = conversationBounds, list = list,
                                     bodyModifier = if (showBody) Modifier.bringIntoViewRequester(messageBody) else Modifier,
@@ -1274,6 +1294,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
 }
 
 private data class ChannelViewport(val anchor: SpaceClient.ReadingAnchor?, val followLatest: Boolean, val automatic: Boolean, val scrolling: Boolean, val read: Long?)
+private data class LatestBodyView(val id: String, val holding: Boolean)
 @Composable private fun RulesAcceptance(accepted: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(accepted, role = Role.Checkbox, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
