@@ -247,13 +247,15 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                                 // Flush it before asking the node for access. A
                                 // private invitation still needs reads for Welcome.
                                 if (!selected.joined && selected.pending && !selected.membershipRequested) return@let
-                                flushVisible(current, target)
+                                suspend fun deliverQueued() = flushVisible(current, target)
+                                deliverQueued()
                                 trace("refresh selected=${target.space.take(10)} channel=${target.channel.take(10)} start")
                                 current.refresh(target.space, channel = target.channel,
                                     from = if (target.thread == null) windowFrom(target) else null,
-                                    beforeHistory = { flushVisible(current, target) })
-                                flushVisible(current, target)
-                                current.parent(target)?.let { current.refreshThread(target.space, it, target.channel, windowFrom(target)) }
+                                    beforeHistory = ::deliverQueued, beforeFollowingRead = ::deliverQueued)
+                                deliverQueued()
+                                current.parent(target)?.let { current.refreshThread(target.space, it, target.channel, windowFrom(target),
+                                    beforeFollowingRead = ::deliverQueued) }
                                 if (unreadSupported && selected.joined) current.attention(target.space, target.channel)
                                 trace("refresh selected=${target.space.take(10)} channel=${target.channel.take(10)} complete")
                                 mutable.update { it.copy(accessProblems = it.accessProblems - target.space,

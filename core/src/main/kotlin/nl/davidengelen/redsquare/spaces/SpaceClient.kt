@@ -2792,18 +2792,21 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
         reply.id
     }
 
-    suspend fun refreshThread(space: String, parent: Message, channel: String? = null, from: Long? = null) {
+    suspend fun refreshThread(space: String, parent: Message, channel: String? = null, from: Long? = null,
+        beforeFollowingRead: suspend () -> Unit = {}) {
         require(from == null || from >= 0)
         val target = store.transaction { owned(); val target = channel ?: selectedChannel(state(space)); threadParent(space, target, parent); target }
         syncControls(space)
         if (store.transaction { journal(space).snapshot.channels.getValue(target).visibility } != SpaceVisibility.PUBLIC)
             refreshKeys(space, target)
+        beforeFollowingRead()
         val latest = messagePage(space, target, thread = parent.id)
         val readingFrom = from ?: threadReadingAnchor(space, parent, target)?.windowFrom
         if (readingFrom != null && readingFrom < latest.start) {
             var cursor: Long = readingFrom
             var remaining = 50
             while (remaining > 0) {
+                beforeFollowingRead()
                 val observed = messagePage(space, target, cursor, before = false, limit = remaining, thread = parent.id)
                 remaining -= observed.count
                 if (!observed.more || observed.count == 0) break
@@ -3680,7 +3683,7 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
     }
 
     suspend fun refresh(space: String, channel: String? = null, from: Long? = null,
-        beforeHistory: suspend () -> Unit = {}) {
+        beforeFollowingRead: suspend () -> Unit = {}, beforeHistory: suspend () -> Unit = {}) {
         require(from == null || from >= 0)
         val targetChannel = store.transaction { owned(); val current = state(space); channel ?: selectedChannel(current) }
         try { syncControls(space) }
@@ -3714,12 +3717,16 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
                 for (start in listOfNotNull(from, anchor).distinct())
                     page(prefix, prefix + positionKey(start)).forEach { indexConfirmedMessage(space, targetChannel, json(it.value)) }
             }
+            // A write can queue while the previous drain projects its receipt.
+            // Give it a turn before starting another authenticated page.
+            beforeFollowingRead()
             val page = messagePage(space, targetChannel)
             val readingFrom = from ?: readingAnchor(space, targetChannel)?.windowFrom
             if (readingFrom != null && readingFrom < page.start) {
                 var cursor: Long = readingFrom
                 var remaining = 50
                 while (remaining > 0) {
+                    beforeFollowingRead()
                     val observed = messagePage(space, targetChannel, cursor, before = false, limit = remaining)
                     remaining -= observed.count
                     if (!observed.more || observed.count == 0) break
@@ -3727,17 +3734,24 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
                     cursor = observed.next
                 }
             }
-            val next = if (first || archiveOnly) page.end else contentPage(space, before.number("content_cursor"), channel = targetChannel)
+            val contentCursor = if (first || archiveOnly) before.number("content_cursor") else {
+                beforeFollowingRead()
+                store.transaction { channelState(space, targetChannel).number("content_cursor") }
+            }
+            val next = if (first || archiveOnly) page.end else contentPage(space, contentCursor, channel = targetChannel)
             store.transaction {
                 val current = channelState(space, targetChannel)
                 // Another completed read owns the newer delivery cursor.
                 // Retain verified immutable records without replacing its progress.
-                if (current.number("content_cursor") != before.number("content_cursor")) return@transaction
+                if (current.number("content_cursor") != contentCursor) return@transaction
                 current.addProperty("content_cursor", next); current.addProperty("content_loaded", true)
                 if (currentChannel.rootContentKind == "article") current.addProperty("articles_supported", supportsSpaceArticles)
                 putChannelState(space, targetChannel, current)
             }
-            if (supportsMessagePins && !archiveOnly) refreshPins(space, targetChannel)
+            if (supportsMessagePins && !archiveOnly) {
+                beforeFollowingRead()
+                refreshPins(space, targetChannel)
+            }
             return
         }
         if (archiveOnly) return
@@ -3746,11 +3760,13 @@ class SpaceClient(private val wallet: SaitoWallet, private val node: String, pri
             addProperty("channel_id", targetChannel); addProperty("cursor", 0)
         }) else null
         val end = if (currentChannel.visibility == SpaceVisibility.PUBLIC) leading?.number("content_end") else refreshKeys(space, targetChannel)
-        val cursor = if (first) (requireNotNull(end) - 50).coerceAtLeast(0) else before.number("content_cursor")
+        beforeFollowingRead()
+        val contentCursor = store.transaction { channelState(space, targetChannel).number("content_cursor") }
+        val cursor = if (first) (requireNotNull(end) - 50).coerceAtLeast(0) else contentCursor
         val next = contentPage(space, cursor, channel = targetChannel, received = leading?.takeIf { cursor == 0L })
         store.transaction {
             val current = channelState(space, targetChannel)
-            require(current.number("content_cursor") == before.number("content_cursor"))
+            require(current.number("content_cursor") == contentCursor)
             current.addProperty("content_cursor", next); current.addProperty("content_loaded", true)
             if (first) current.addProperty("history_from", cursor)
             putChannelState(space, targetChannel, current)

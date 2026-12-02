@@ -33,7 +33,10 @@ class SpaceConversationsTest {
                 val requests = mutableListOf<String>()
                 val controlStarted = CompletableDeferred<Unit>()
                 val finishControl = CompletableDeferred<Unit>()
+                val firstPageStarted = CompletableDeferred<Unit>()
+                val finishFirstPage = CompletableDeferred<Unit>()
                 var holdControl = false
+                var holdFirstPage = false
                 val attempts = mutableListOf<SpaceClient.MessageDeliveryAttempt>()
                 val author = SpaceClient(owner, "fixture-node", service.publicKey, local, clock,
                     onMessageDeliveryAttempt = { attempts.add(it) }) { tx ->
@@ -47,9 +50,14 @@ class SpaceConversationsTest {
                             controlStarted.complete(Unit)
                             finishControl.await()
                         }
+                        if (stream == "messages" && holdFirstPage) {
+                            holdFirstPage = false
+                            firstPageStarted.complete(Unit)
+                            finishFirstPage.await()
+                        }
                     }
                     if (body.get("content_kind")?.asString == "message") {
-                        assertEquals(tx.id, attempts.single().message)
+                        assertEquals(tx.id, attempts.last().message)
                     }
                     val response = remote.exchange(envelope)
                     if (body.get("content_kind")?.asString == "message") {
@@ -66,8 +74,9 @@ class SpaceConversationsTest {
                 author.refresh(space)
                 requests.clear()
                 holdControl = true
+                holdFirstPage = true
                 val refresh = async {
-                    author.refresh(space, beforeHistory = {
+                    author.refresh(space, beforeFollowingRead = { author.flush(space) }, beforeHistory = {
                         assertEquals(listOf("control"), requests)
                         author.flush(space)
                     })
@@ -75,14 +84,16 @@ class SpaceConversationsTest {
                 withTimeout(5_000) { controlStarted.await() }
                 val original = author.send(space, "Queued while checking the conversation")
                 finishControl.complete(Unit)
+                withTimeout(5_000) { firstPageStarted.await() }
+                val later = author.send(space, "Queued while reading the first page")
+                finishFirstPage.complete(Unit)
                 withTimeout(10_000) { refresh.await() }
-                assertEquals(listOf("control", original, "messages"), requests.take(3))
-                assertEquals(SpaceClient.MessageDeliveryAttempt(space, author.community(space).channel, null, original), attempts.single())
-                val message = author.timeline(space).single()
-                assertEquals(original, message.id)
-                assertNotNull(message.position)
-                assertFalse(message.pending)
-                assertFalse(message.rejected)
+                assertEquals(listOf("control", original, "messages", later, "content"), requests.take(5))
+                val channel = author.community(space).channel
+                assertEquals(listOf(original, later).map { SpaceClient.MessageDeliveryAttempt(space, channel, null, it) }, attempts)
+                val timeline = author.timeline(space)
+                assertEquals(listOf(original, later), timeline.map { it.id })
+                assertTrue(timeline.all { it.position != null && !it.pending && !it.rejected })
             }
         }
     }
