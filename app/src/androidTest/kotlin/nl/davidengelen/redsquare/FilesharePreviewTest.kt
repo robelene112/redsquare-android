@@ -511,6 +511,11 @@ abstract class FileshareFixture {
                 { wallets.replace(wallets.loadOrCreate(), previous) }, { backends.save(previousBackend) },
                 { files.restoreFiles() }, { files.restorePreferences() })
         }
+        InstrumentationRegistry.getArguments().getString("fileshareCaptureToken")?.let { token ->
+            check(java.util.UUID.fromString(token).toString() == token)
+            // The archive is cumulative. Bind this export to the run that just completed.
+            File(context.cacheDir, "fileshare-evidence/runner-$token.txt").writeText(token)
+        }
     }
 }
 
