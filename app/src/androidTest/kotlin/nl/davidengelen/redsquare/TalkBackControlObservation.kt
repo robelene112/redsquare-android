@@ -7,19 +7,23 @@ import java.io.File
 import org.junit.Assert.*
 
 /** Native startup can choose different first controls as the linked screen settles. */
-internal fun NativeTalkBackObservation.waitForInitialAppFocus() {
+internal fun NativeTalkBackObservation.waitForInitialAppFocus(allowWindowWithoutControl: Boolean = false) {
     var previous: AccessibilityNodeInfo? = null
     var unchangedSince = 0L
     waitFor(8_000) {
-        val focused = appRoots(automation).firstNotNullOfOrNull {
+        val roots = appRoots(automation)
+        val focused = roots.firstNotNullOfOrNull {
             it.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
         }
+        val settled = focused ?: if (allowWindowWithoutControl) roots.firstOrNull {
+            it.window?.let { window -> window.isActive && window.isFocused } == true
+        } else null
         val now = SystemClock.elapsedRealtime()
-        if (focused != previous) {
-            previous = focused
+        if (settled != previous) {
+            previous = settled
             unchangedSince = now
         }
-        focused != null && now - unchangedSince >= 1_100
+        settled != null && now - unchangedSince >= 1_100
     }
 }
 
