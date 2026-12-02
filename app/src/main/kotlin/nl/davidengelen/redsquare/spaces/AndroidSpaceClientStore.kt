@@ -81,11 +81,8 @@ internal class AndroidSpaceClientStore(context: Context, owner: String, node: St
                     }
                     override fun put(key: String, value: ByteArray) {
                         validateKey(key); require(value.size <= MAX_ROW_BYTES)
-                        db.insertOrThrow("entries", null, ContentValues().apply {
+                        db.replaceOrThrow("entries", null, ContentValues().apply {
                             put("key", key); put("value", encrypt(writeKey(), key, value))
-                        }.also {
-                            // Replace one authenticated row inside the enclosing transaction.
-                            db.delete("entries", "key=?", arrayOf(key))
                         })
                     }
                     override fun remove(key: String) { validateKey(key); db.delete("entries", "key=?", arrayOf(key)) }
