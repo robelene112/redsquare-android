@@ -31,6 +31,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import com.google.gson.JsonObject
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -81,7 +82,7 @@ class OwnerLiveFeedTest {
                 val wallet = AndroidWalletStore(instrumentation.targetContext).loadExisting()
                 runBlocking {
                     withTimeout(40_000) {
-                        // Each archive read stands on its own if the public node closes the earlier session.
+                        // Scope each read to its own lease. A lease can still share the open app socket.
                         for (stream in listOf("RedSquare", "RedSquareRetweet")) {
                             SaitoPeer(wallet, backend.peerUrl).use { peer ->
                                 val criteria = JsonObject().apply {
@@ -90,10 +91,17 @@ class OwnerLiveFeedTest {
                                     addProperty("created_earlier_than", System.currentTimeMillis() + 1)
                                 }
                                 val query = JsonObject().apply { addProperty("request", "archive"); add("data", criteria) }
+                                val request = query.toString().toByteArray(Charsets.UTF_8)
                                 val started = android.os.SystemClock.elapsedRealtime()
                                 recordPublicRead(directory) { "start backend=${backend.id} stream=$stream elapsedMillis=$started" }
                                 val response = try {
-                                    peer.request(query.toString().toByteArray(Charsets.UTF_8)).toString(Charsets.UTF_8)
+                                    val bytes = try { peer.request(request) }
+                                    catch (failure: IOException) {
+                                        if (failure.message != "Peer disconnected") throw failure
+                                        recordPublicRead(directory) { "reconnect stream=$stream" }
+                                        SaitoPeer(wallet, backend.peerUrl).use { reconnected -> reconnected.request(request) }
+                                    }
+                                    bytes.toString(Charsets.UTF_8)
                                 } catch (failure: Throwable) {
                                     recordPublicRead(directory) { "failed stream=$stream durationMillis=${android.os.SystemClock.elapsedRealtime() - started} type=${failure.javaClass.simpleName}" }
                                     throw failure
