@@ -3,6 +3,7 @@ package nl.davidengelen.redsquare.saito
 import com.google.gson.JsonObject
 import com.google.gson.JsonElement
 import com.google.gson.JsonPrimitive
+import org.bouncycastle.util.encoders.Hex
 import java.nio.ByteBuffer
 import java.util.Base64
 import java.math.BigInteger
@@ -12,7 +13,7 @@ class SaitoTransaction private constructor(private val bytes: ByteArray, private
     class InvalidMessage : IllegalArgumentException("Message must be valid Unicode within the native size limit")
     internal data class OwnedSlip(val owner: String, val slip: SaitoBalanceSnapshot.Slip)
 
-    val id: String get() = bytes.copyOfRange(16, 80).joinToString("") { "%02x".format(it) }
+    val id: String get() = Hex.toHexString(bytes, 16, 64)
     fun encoded(): String = Base64.getEncoder().encodeToString(bytes)
 
     fun envelope(): String {
@@ -107,7 +108,7 @@ class SaitoTransaction private constructor(private val bytes: ByteArray, private
             val payload = bytes.copyOfRange(447, bytes.size)
             val body = com.google.gson.JsonParser.parseString(payload.toString(Charsets.UTF_8)).asJsonObject
             require(body.get("module").asString == "Store" && body.get("request").asString == "delist-asset" && body.get("seller").asString == seller &&
-                SaitoWallet.verify(saitoTransactionPreimage(bytes, payload), bytes.copyOfRange(16, 80).joinToString("") { "%02x".format(it.toInt() and 255) }, seller))
+                SaitoWallet.verify(saitoTransactionPreimage(bytes, payload), Hex.toHexString(bytes, 16, 64), seller))
             return SaitoTransaction(bytes.copyOf(), seller)
         }
 

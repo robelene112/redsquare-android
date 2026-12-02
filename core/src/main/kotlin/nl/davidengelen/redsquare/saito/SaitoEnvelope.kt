@@ -5,6 +5,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import com.google.gson.Strictness
+import org.bouncycastle.util.encoders.Hex
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.Base64
@@ -166,7 +167,7 @@ object SaitoEnvelope {
         val hops = header.int
         require(inputs in 1..255 && outputs in 0..255 && hops in 0..1024 && embeddedLength == 0)
         require(binary.size.toLong() == 93L + 59L * (inputs + outputs) + 130L * hops)
-        val signature = binary.copyOfRange(16, 80).joinToString("") { "%02x".format(it) }
+        val signature = Hex.toHexString(binary, 16, 64)
         val timestamp = header.getLong(80)
         require(timestamp >= 0 && binary[92] == transactionType.toByte())
         // A Bound tuple starts with creator metadata; its middle slip identifies the spending owner.
