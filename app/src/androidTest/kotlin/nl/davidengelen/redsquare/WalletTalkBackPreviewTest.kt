@@ -50,7 +50,9 @@ class WalletTalkBackPreviewTest {
                         addProperty("foregroundPackage", device.currentPackageName)
                         addProperty("remainingMillis", reminderDeadline - reminderReadyAt)
                     }.toString())
-                    ui.openWallet()
+                    ui.openAccountMenu()
+                    assertTrue("TalkBack must activate the actual Wallet control",
+                        actionNode("Wallet", textLabel = true).performAction(AccessibilityNodeInfo.ACTION_CLICK))
                     val address = displayedWalletAddress(ui)
                     ui.onNodeWithText("Send SAITO").performScrollTo()
                     val sendAction = actionNode("Send SAITO", textLabel = true)
