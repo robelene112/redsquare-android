@@ -263,7 +263,17 @@ class SpacesJourneyTest {
             assertEquals(412, reactionViewport.screenWidthDp)
             assertEquals(1f, reactionViewport.fontScale, 0.01f)
             val addReaction = rowAction(reactionText, context.getString(R.string.spaces_add_reaction))
-            ui.waitUntil(5_000) { addReaction.isDisplayed() }
+            val reactionLookup = JsonObject().apply { addProperty("space", space); addProperty("text", reactionText) }
+            var originalReactionMessage: JsonObject? = null
+            ui.waitUntil(15_000) {
+                if (originalReactionMessage == null) {
+                    try { originalReactionMessage = command("message-observation", reactionLookup) }
+                    catch (_: AssertionError) { return@waitUntil false }
+                }
+                addReaction.isDisplayed()
+            }
+            val acceptedReactionMessage = requireNotNull(originalReactionMessage)
+            assertEquals(0, acceptedReactionMessage.getAsJsonArray("reactions").size())
             val device = UiDevice.getInstance(instrumentation)
             check(device.pressKeyCode(KeyEvent.KEYCODE_TAB))
             val messageActions = rowAction(reactionText, "Message actions")
@@ -275,23 +285,16 @@ class SpacesJourneyTest {
             val allReactions = rowAction(reactionText, context.getString(R.string.spaces_all_reactions))
             firstChip.assertDoesNotExist()
             allReactions.assertDoesNotExist()
-            var reactionMessage = JsonObject()
-            ui.waitUntil(15_000) {
-                try {
-                    reactionMessage = command("react-to-message", JsonObject().apply {
-                        addProperty("space", space); addProperty("text", reactionText); addProperty("firstOnly", true)
-                    })
-                    true
-                }
-                catch (_: AssertionError) { false }
-            }
-            assertEquals(1, reactionMessage.getAsJsonArray("reactions").size())
+            val firstReaction = command("react-to-message", acceptedReactionMessage.deepCopy().apply {
+                addProperty("space", space); addProperty("firstOnly", true)
+            })
+            assertEquals(1, firstReaction.getAsJsonArray("reactions").size())
             ui.waitUntil(15_000) { firstChip.isDisplayed() }
             assertEquals(reactionActionId, addReaction.assertIsFocused().fetchSemanticsNode().id)
             firstChip.assertHeightIsAtLeast(48.dp)
             capture("overlay-first-reaction-focus")
 
-            reactionMessage = command("react-to-message", reactionMessage.deepCopy().apply { addProperty("space", space) })
+            val reactionMessage = command("react-to-message", firstReaction.deepCopy().apply { addProperty("space", space) })
             ui.waitUntil(15_000) { allReactions.isDisplayed() }
             assertEquals(reactionActionId, addReaction.assertIsFocused().fetchSemanticsNode().id)
             allReactions.assertHeightIsAtLeast(48.dp)
