@@ -244,7 +244,7 @@ abstract class FileshareFixture {
                                         assertEquals(0, browser.grants.get()); assertEquals(0, browser.signedChunks.get())
                                         device.wakeUp(); device.executeShellCommand("wm dismiss-keyguard")
                                         notifications.activeNotifications.single { it.id == FileTransferService.NOTIFICATION_ID }.notification.contentIntent.send()
-                                        val draftEditor = hasText(draft) and hasSetTextAction()
+                                        val draftEditor = hasText(draft) and hasSetTextAction() and isEnabled()
                                         waitUntil {
                                             // The status can appear before the restored conversation editor is displayed.
                                             ui.onAllNodesWithText("Transfer cancelled").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() &&
@@ -253,8 +253,8 @@ abstract class FileshareFixture {
                                                 ui.onNode(draftEditor, useUnmergedTree = true).isDisplayed()
                                         }
                                         assertTrue(fixture.transactions.isEmpty()); fixture.assertHealthy()
-                                        File(evidence, "cancelled-before-grant.json").writeText("{\"result\":\"PASS\",\"exactTokenCancelled\":true,\"durableCancelled\":true,\"payloadBytes\":0,\"signedChunks\":0,\"permissionGrants\":0,\"serviceStopped\":true,\"draftRetained\":true}")
                                         captureNativeScreen(File(evidence, "cancelled-before-grant.png"), "Transfer cancelled")
+                                        File(evidence, "cancelled-before-grant.json").writeText("{\"result\":\"PASS\",\"exactTokenCancelled\":true,\"durableCancelled\":true,\"payloadBytes\":0,\"signedChunks\":0,\"permissionGrants\":0,\"serviceStopped\":true,\"draftRetained\":true}")
                                         return@withFailureCapture
                                     }
                                     waitUntil { session!!.transfers.value.any { it.phase == FilePhase.RECEIVING && it.bytes > 0 } }
