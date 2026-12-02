@@ -232,7 +232,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                             privateChannelAccessSupported = "spaces-private-channel-access-v1" in services,
                             privateChannelEditSupported = "spaces-private-channel-edit-v1" in services) }
                         val current = requireNotNull(client)
-                        flushUrgent(current, mutable.value.target())
+                        flushUrgent(current)
                         current to ("spaces-unread-v1" in services)
                     }
                     network.withLock {
@@ -245,12 +245,12 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                                 // Flush it before asking the node for access. A
                                 // private invitation still needs reads for Welcome.
                                 if (!selected.joined && selected.pending && !selected.membershipRequested) return@let
-                                flushUrgent(current, target)
+                                flushVisible(current, target)
                                 trace("refresh selected=${target.space.take(10)} channel=${target.channel.take(10)} start")
                                 current.refresh(target.space, channel = target.channel,
                                     from = if (target.thread == null) windowFrom(target) else null,
-                                    beforeHistory = { flushUrgent(current, target) })
-                                flushUrgent(current, target)
+                                    beforeHistory = { flushVisible(current, target) })
+                                flushVisible(current, target)
                                 current.parent(target)?.let { current.refreshThread(target.space, it, target.channel, windowFrom(target)) }
                                 if (unreadSupported && selected.joined) current.attention(target.space, target.channel)
                                 trace("refresh selected=${target.space.take(10)} channel=${target.channel.take(10)} complete")
@@ -470,16 +470,23 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         notificationCursor = candidates.next
     }
 
-    private suspend fun flushUrgent(current: SpaceClient, visibleTarget: Target? = null) {
-        var flushedVisible = false
-        for (space in urgentOutbox.toList()) if (urgentOutbox.remove(space)) {
-            try {
-                current.flush(space)
-                if (visibleTarget?.space == space) flushedVisible = true
-            }
-            catch (failure: Exception) { urgentOutbox.add(space); throw failure }
+    private suspend fun flushUrgent(current: SpaceClient) {
+        val target = mutable.value.target()
+        if (target != null) flushVisible(current, target)
+        for (space in urgentOutbox.toList()) if (space != target?.space) flushOutboxSpace(current, space)
+    }
+
+    private suspend fun flushVisible(current: SpaceClient, target: Target) {
+        if (flushOutboxSpace(current, target.space)) {
+            publish(includeCommunities = false, expectedTarget = target)
         }
-        if (flushedVisible) publish(includeCommunities = canRefreshCommunityList(), expectedTarget = visibleTarget)
+    }
+
+    private suspend fun flushOutboxSpace(current: SpaceClient, space: String): Boolean {
+        if (!urgentOutbox.remove(space)) return false
+        try { current.flush(space) }
+        catch (failure: Exception) { urgentOutbox.add(space); throw failure }
+        return true
     }
 
     private suspend fun publish(includeCommunities: Boolean = true, expectedTarget: Target? = null) =

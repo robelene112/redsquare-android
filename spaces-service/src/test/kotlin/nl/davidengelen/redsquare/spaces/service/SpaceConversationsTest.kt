@@ -1,6 +1,9 @@
 package nl.davidengelen.redsquare.spaces.service
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import nl.davidengelen.redsquare.saito.SaitoWallet
 import nl.davidengelen.redsquare.saito.SaitoEnvelope
 import nl.davidengelen.redsquare.saito.SaitoTransaction
@@ -28,28 +31,52 @@ class SpaceConversationsTest {
         SpacesServiceStore(files.newFolder("interactive-send-service").toPath(), service, clock).use { remote ->
             SqliteClientFixture(files.newFile("interactive-send-author.sqlite").absolutePath).use { local ->
                 val requests = mutableListOf<String>()
+                val controlStarted = CompletableDeferred<Unit>()
+                val finishControl = CompletableDeferred<Unit>()
+                var holdControl = false
                 val author = SpaceClient(owner, "fixture-node", service.publicKey, local, clock) { tx ->
                     val envelope = tx.envelope()
                     val body = SaitoEnvelope.decode(envelope).body
-                    if (body.get("request")?.asString == "read") requests.add(body.getAsJsonObject("scope").get("stream").asString)
-                    if (body.get("content_kind")?.asString == "message") requests.add(tx.id)
-                    remote.exchange(envelope)
+                    if (body.get("request")?.asString == "read") {
+                        val stream = body.getAsJsonObject("scope").get("stream").asString
+                        requests.add(stream)
+                        if (stream == "control" && holdControl) {
+                            holdControl = false
+                            controlStarted.complete(Unit)
+                            finishControl.await()
+                        }
+                    }
+                    val response = remote.exchange(envelope)
+                    if (body.get("content_kind")?.asString == "message") {
+                        val receipt = SaitoEnvelope.decode(response)
+                        assertEquals(service.publicKey, receipt.author)
+                        assertEquals("content", receipt.body.get("stream").asString)
+                        assertEquals(envelope, receipt.body.get("event").asString)
+                        requests.add(tx.id)
+                    }
+                    response
                 }
                 val space = author.create(SpaceProfile("Interactive sending", visibility = SpaceVisibility.PUBLIC))
                 author.flush(space)
                 author.refresh(space)
                 requests.clear()
-                var delivered: String? = null
-                author.refresh(space, beforeHistory = {
-                    assertEquals(listOf("control"), requests)
-                    val original = author.send(space, "Queued while checking the conversation")
-                    author.flush(space)
-                    assertFalse(requireNotNull(author.message(space, original)).pending)
-                    delivered = original
-                })
-                val original = requireNotNull(delivered)
+                holdControl = true
+                val refresh = async {
+                    author.refresh(space, beforeHistory = {
+                        assertEquals(listOf("control"), requests)
+                        author.flush(space)
+                    })
+                }
+                withTimeout(5_000) { controlStarted.await() }
+                val original = author.send(space, "Queued while checking the conversation")
+                finishControl.complete(Unit)
+                withTimeout(10_000) { refresh.await() }
                 assertEquals(listOf("control", original, "messages"), requests.take(3))
-                assertEquals(original, author.timeline(space).single().id)
+                val message = author.timeline(space).single()
+                assertEquals(original, message.id)
+                assertNotNull(message.position)
+                assertFalse(message.pending)
+                assertFalse(message.rejected)
             }
         }
     }
