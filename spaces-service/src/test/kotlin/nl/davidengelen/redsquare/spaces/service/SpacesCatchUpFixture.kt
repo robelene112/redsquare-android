@@ -36,6 +36,7 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
     private var revocableSearchChannel: String? = null
     private var revocableSearchMessage: String? = null
     private var otherSearchSpace: String? = null
+    private var compactReading: Pair<String, String>? = null
 
     suspend fun seed() {
         space = other.create(SpaceProfile("Catch up proof Space", visibility = SpaceVisibility.PUBLIC), listOf(SpaceChannelProfile("General")))
@@ -66,6 +67,35 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
         addProperty("space", space)
         addProperty("channel", channel)
         addProperty("service", authority)
+    }
+
+    suspend fun seedCompactReading(): JsonObject {
+        check(compactReading == null)
+        val community = other.create(SpaceProfile("Compact reading proof", visibility = SpaceVisibility.PUBLIC))
+        other.flush(community)
+        other.refresh(community)
+        val destination = other.channels(community).single().id
+        for (member in listOf(sender, second)) {
+            member.openPublic(community)
+            member.joinPublic(community)
+            member.flush(community)
+            member.refresh(community, channel = destination)
+        }
+        repeat(5) { second.send(community, "Earlier compact proof ${it + 1}", destination) }
+        second.send(community, "An initial compact message", destination)
+        second.flush(community)
+        compactReading = community to destination
+        return JsonObject().apply { addProperty("link", other.publicLink(community)) }
+    }
+
+    suspend fun sendCompactReadingMessage(): JsonObject {
+        val (community, destination) = checkNotNull(compactReading)
+        val text = "A new compact proof message"
+        val original = second.send(community, text, destination)
+        second.flush(community)
+        other.refresh(community, channel = destination)
+        check(other.timeline(community, channel = destination).single { it.id == original }.text == text)
+        return JsonObject().apply { addProperty("text", text); addProperty("original", original) }
     }
 
     suspend fun seedAuthorViewport(): JsonObject {

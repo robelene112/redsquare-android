@@ -724,6 +724,30 @@ class SpacesCatchUpJourneyTest {
                 observations.resolve("native-configuration.json").writeText(checked.toString())
             }
         }
+        if (viewportId == "V01" || viewportId == "V02") proveLatestReadingInCompactConversation(observations)
+    }
+
+    private fun proveLatestReadingInCompactConversation(observations: File) {
+        val configured = request("compact-reading")
+        launch(configured.get("link").asString).use {
+            withFailureCapture({ captureNativeScreen(observations.resolve("compact-reading-failure.png")) }) {
+                waitForWholeMessage("An initial compact message")
+                val latest = request("compact-reading-latest")
+                val message = latest.get("text").asString
+                waitForWholeMessage(message)
+                captureNativeScreen(observations.resolve("compact-reading-arrival.png"))
+
+                val history = ui.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText(message)))
+                history.performTouchInput { swipeDown(durationMillis = 350) }
+                val latestMessages = ui.onNode(hasText(context.getString(R.string.spaces_latest_messages)) and hasClickAction())
+                ui.waitUntil(8_000) { latestMessages.isDisplayed() }
+                latestMessages.performTouchInput { click() }
+                waitForWholeMessage(message)
+                captureNativeScreen(observations.resolve("compact-reading-return.png"))
+                latest.addProperty("returnedToWholeBody", true)
+                observations.resolve("compact-reading.json").writeText(latest.toString())
+            }
+        }
     }
 
     private fun assertTarget(control: SemanticsMatcher) {

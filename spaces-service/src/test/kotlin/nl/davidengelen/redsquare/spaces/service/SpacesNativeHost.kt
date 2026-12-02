@@ -206,6 +206,8 @@ object SpacesNativeHost {
                                         "/catch-up-config" -> requireNotNull(catchUp).config()
                                         "/catch-up-initial" -> requireNotNull(catchUp).initialReplies()
                                         "/catch-up-latest" -> requireNotNull(catchUp).latestReply()
+                                        "/catch-up-compact-reading" -> requireNotNull(catchUp).seedCompactReading()
+                                        "/catch-up-compact-reading-latest" -> requireNotNull(catchUp).sendCompactReadingMessage()
                                         "/catch-up-observe" -> requireNotNull(catchUp).observe()
                                         "/catch-up-author-viewport" -> requireNotNull(catchUp).seedAuthorViewport()
                                         "/catch-up-author-queries" -> requireNotNull(catchUp).viewportAuthorQueries(peer.registryQueries)
