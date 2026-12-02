@@ -307,10 +307,31 @@ if [[ "${TEST_SCOPE:-full}" == feed-typography* ]]; then
     [[ "$typography_exit" == 0 ]] && grep -q 'OK (1 test)' "$evidence/conversation-typography-ui.txt"
     exit $?
 fi
+capture_fileshare_archive() {
+    local serial=$1 output=$2 log=$3
+    timeout --kill-after=5 30 adb -s "$serial" exec-out run-as nl.davidengelen.redsquare.dev tar -C cache -cf - fileshare-evidence \
+        > "$output" 2>> "$log"
+}
+verify_fileshare_archive() {
+    timeout --kill-after=3 12 python3 - "$1" <<'PY'
+import sys
+import tarfile
+
+with open(sys.argv[1], 'rb') as raw:
+    with tarfile.open(fileobj=raw, mode='r:') as archive:
+        if not any(member.isfile() for member in archive.getmembers()):
+            raise SystemExit('Missing native Fileshare evidence')
+        raw.seek(archive.offset)
+        if raw.read(1024) != bytes(1024):
+            raise SystemExit('Native Fileshare archive is missing its two end records')
+PY
+}
 verify_group_chat_native() {
-    [[ "$(timeout 15 adb get-serialno)" == emulator-* ]] || { echo 'An isolated emulator is required' >&2; exit 1; }
+    local serial
+    serial=$(timeout 15 adb get-serialno)
+    [[ "$serial" == emulator-* ]] || { echo 'An isolated emulator is required' >&2; exit 1; }
     local test_class=$1 seconds=$2 prefix=$3 capture=$4 native_exit=0 capture_exit=0 native_passed=false
-    timeout "$seconds" adb shell am instrument -w -r \
+    timeout "$seconds" adb -s "$serial" shell am instrument -w -r \
         -e class "nl.davidengelen.redsquare.$test_class" \
         nl.davidengelen.redsquare.dev.test/androidx.test.runner.AndroidJUnitRunner \
         > "$evidence/$prefix-ui.txt" || native_exit=$?
@@ -337,21 +358,26 @@ verify_group_chat_native() {
     if [[ "$capture" == fileshare-evidence ]]; then
         # All Fileshare classes append to the same cache directory. Preserve the
         # prior complete export if the connection drops after instrumentation.
-        timeout --kill-after=5 30 adb exec-out run-as nl.davidengelen.redsquare.dev tar -C cache -cf - "$capture" \
-            > "$archive.partial" 2> "$evidence/$prefix-capture-adb.log" || capture_exit=$?
+        local stream="$evidence/$prefix-first.tar.partial" adb_log="$evidence/$prefix-capture-adb.log"
+        capture_fileshare_archive "$serial" "$stream" "$adb_log" || capture_exit=$?
         printf 'firstCaptureExit=%s\n' "$capture_exit" > "$capture_log"
         if [[ "$capture_exit" == 124 || "$capture_exit" == 137 ]]; then
             local reconnect_exit=0
-            timeout --kill-after=2 8 adb reconnect >> "$evidence/$prefix-capture-adb.log" 2>&1 || reconnect_exit=$?
+            if kill -0 "$emulator_pid"; then
+                timeout --kill-after=2 8 adb -s "$serial" reconnect >> "$adb_log" 2>&1 &&
+                    timeout --kill-after=2 8 adb -s "$serial" wait-for-device >> "$adb_log" 2>&1 || reconnect_exit=$?
+            else
+                reconnect_exit=1
+            fi
             printf 'reconnectExit=%s\n' "$reconnect_exit" >> "$capture_log"
             if [[ "$reconnect_exit" == 0 ]]; then
                 capture_exit=0
-                timeout --kill-after=5 30 adb exec-out run-as nl.davidengelen.redsquare.dev tar -C cache -cf - "$capture" \
-                    > "$archive.partial" 2>> "$evidence/$prefix-capture-adb.log" || capture_exit=$?
+                stream="$evidence/$prefix-retry.tar.partial"
+                capture_fileshare_archive "$serial" "$stream" "$adb_log" || capture_exit=$?
             fi
         fi
         if [[ "$capture_exit" == 0 ]]; then
-            tar -tf "$archive.partial" > /dev/null && mv -- "$archive.partial" "$archive" || capture_exit=$?
+            verify_fileshare_archive "$stream" >> "$adb_log" 2>&1 && mv -- "$stream" "$archive" || capture_exit=$?
         fi
         printf 'captureExit=%s\ntimeoutSeconds=30\n' "$capture_exit" >> "$capture_log"
         [[ "$capture_exit" == 0 ]] || return "$capture_exit"
