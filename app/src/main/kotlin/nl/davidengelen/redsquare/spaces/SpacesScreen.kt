@@ -1669,11 +1669,14 @@ private val spaceReactionChoices = listOf("👍", "❤️", "🔥", "🎉", "�
     }
     var knownOrder by remember(message.id) { mutableStateOf<List<String>>(emptyList()) }
     var lastChoice by remember(message.id) { mutableStateOf<String?>(null) }
-    val available = message.reactions.associateBy { it.emoji }
-    val ordered = (knownOrder.filter { it in available } + available.keys.filter { it !in knownOrder }).distinct()
-    SideEffect { knownOrder = ordered }
-    val visible = ordered.take(6) + ordered.filter { available[it]?.selected == true || it == lastChoice }
-    val shown = (visible + listOfNotNull(savingReaction?.takeIf { it in available })).distinct().mapNotNull(available::get)
+    val available = if (message.reactions.isEmpty()) emptyMap() else message.reactions.associateBy { it.emoji }
+    val ordered = if (available.isEmpty()) emptyList() else
+        (knownOrder.filter { it in available } + available.keys.filter { it !in knownOrder }).distinct()
+    if (knownOrder != ordered) SideEffect { knownOrder = ordered }
+    val shown = if (ordered.isEmpty()) emptyList() else {
+        val visible = ordered.take(6) + ordered.filter { available[it]?.selected == true || it == lastChoice }
+        (visible + listOfNotNull(savingReaction?.takeIf { it in available })).distinct().mapNotNull(available::get)
+    }
     val hasMore = message.reactionsHaveMore || shown.size < message.reactions.size
     val choose: ((String) -> Unit)? = react?.let { action -> { emoji -> lastChoice = emoji; action(emoji) } }
     FlowRow(Modifier.fillMaxWidth().animateContentSize(tween(AppSpacing.transitionMillis)),
@@ -1694,10 +1697,18 @@ private val spaceReactionChoices = listOf("👍", "❤️", "🔥", "🎉", "�
         if (hasMore) TextButton(onClick = openDetails,
             modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.spaces_all_reactions)) }
     }
-    AnimatedVisibility(!message.reactionsComplete,
-        enter = fadeIn(tween(AppSpacing.transitionMillis)) + expandVertically(tween(AppSpacing.transitionMillis)),
-        exit = fadeOut(tween(AppSpacing.transitionMillis)) + shrinkVertically(tween(AppSpacing.transitionMillis))) {
-        Text(stringResource(R.string.spaces_reactions_not_complete), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val incomplete = !message.reactionsComplete
+    var hasShownIncomplete by remember(message.id) { mutableStateOf(incomplete) }
+    if (incomplete || hasShownIncomplete) {
+        val notice = remember(message.id) { MutableTransitionState(hasShownIncomplete) }
+        notice.targetState = incomplete
+        if (!hasShownIncomplete) SideEffect { hasShownIncomplete = true }
+        AnimatedVisibility(notice,
+            enter = fadeIn(tween(AppSpacing.transitionMillis)) + expandVertically(tween(AppSpacing.transitionMillis)),
+            exit = fadeOut(tween(AppSpacing.transitionMillis)) + shrinkVertically(tween(AppSpacing.transitionMillis))) {
+            Text(stringResource(R.string.spaces_reactions_not_complete), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
