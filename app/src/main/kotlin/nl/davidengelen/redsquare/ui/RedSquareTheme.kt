@@ -7,7 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -80,12 +80,13 @@ internal fun RedSquareTheme(activity: ComponentActivity, appearance: Appearance,
         Appearance.LIGHT -> false
         Appearance.DARK -> true
     }
-    SideEffect {
-        // The override also controls system-bar icon contrast, including Android 17's edge-to-edge window.
+    DisposableEffect(activity.window, dark) {
+        // This window's inset policy and icon contrast only depend on the effective appearance.
         activity.enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
         )
+        onDispose { }
     }
     MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, typography = RedSquareTypography, content = content)
 }
