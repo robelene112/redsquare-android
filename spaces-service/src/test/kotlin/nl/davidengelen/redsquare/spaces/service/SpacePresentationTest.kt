@@ -119,6 +119,28 @@ class SpacePresentationTest {
                     assertEquals("Keep writing through management changes", demoted.draft)
                     assertEquals(anchor, demoted.anchor)
                     assertTrue("An earlier returned snapshot stays an immutable observation", requireNotNull(promoted.current).canManage)
+
+                    val planning = creator.createChannel(space, SpaceChannelProfile("Planning"))
+                    creator.flush(space)
+                    val pinned = creator.send(space, "A confirmed planning entry", planning)
+                    creator.flush(space)
+                    creator.pinMessage(space, requireNotNull(creator.message(space, pinned, planning)), true, planning)
+                    creator.flush(space)
+                    reader.refresh(space, planning)
+                    val planningPolicy = SpaceNotificationPolicy(SpaceNotificationMode.ALL, allowEveryone = true)
+                    reader.setNotificationPolicy(space, planningPolicy, planning)
+                    val beforePlanning = observed.transactions
+                    val planningView = reader.presentation(space, planning, includeCommunities = false, includeConversationDetails = true)
+                    assertEquals(1, observed.transactions - beforePlanning)
+                    assertEquals(planning, requireNotNull(planningView.current).channel)
+                    assertTrue(planningView.messages.single { it.id == pinned }.pinned)
+                    val planningDetails = requireNotNull(planningView.conversationDetails)
+                    assertEquals(true, planningDetails.pins.hasPins)
+                    assertEquals(planningPolicy, planningDetails.notificationPolicy)
+                    val generalDetails = requireNotNull(reader.presentation(space, general,
+                        includeConversationDetails = true).conversationDetails)
+                    assertEquals(false, generalDetails.pins.hasPins)
+                    assertEquals(notificationPolicy, generalDetails.notificationPolicy)
                 }
             }
         }
