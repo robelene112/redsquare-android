@@ -514,8 +514,11 @@ object SpacesNativeHost {
         add("originals", com.google.gson.JsonArray().apply {
             peer.spacesRequests.filter { SaitoEnvelope.decode(it.envelope()).body.get("request").asString == "event" }
                 .forEach { original -> add(JsonObject().apply {
+                    val body = SaitoEnvelope.decode(original.envelope()).body
                     addProperty("id", original.id)
-                    addProperty("kind", SaitoEnvelope.decode(original.envelope()).body.get("kind").asString)
+                    addProperty("kind", body.get("kind").asString)
+                    body.get("content_kind")?.asString?.let { addProperty("contentKind", it) }
+                    body.get("target_message_id")?.asString?.let { addProperty("target", it) }
                 }) }
         })
     }

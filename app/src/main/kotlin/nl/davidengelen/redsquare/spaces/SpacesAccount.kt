@@ -1285,8 +1285,13 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
     private fun changeMessage(target: Target, onQueued: () -> Unit, change: SpaceClient.() -> String) {
         if (mutable.value.target() != target) return
         localAction(isCurrent = { mutable.value.target() == target }) {
-            localAccess.withLock { requireNotNull(client).change() }
-            onQueued(); publish(); wake.trySend(Unit)
+            localAccess.withLock {
+                requireNotNull(client).change()
+                urgentOutbox.add(target.space)
+            }
+            wake.trySend(Unit)
+            onQueued()
+            publish()
         }
     }
     fun readingPosition(space: String, followLatest: Boolean) {
