@@ -33,6 +33,8 @@ import nl.davidengelen.redsquare.R
 import nl.davidengelen.redsquare.saito.*
 import nl.davidengelen.redsquare.ui.AppSpacing
 
+private val avatarAddress = Regex("[1-9A-HJ-NP-Za-km-z]{43,45}")
+
 internal val LocalProfileAvatars = staticCompositionLocalOf<ProfileAvatars?> { null }
 
 /** One active wallet/node owns discovery and pictures across all native destinations. */
@@ -123,9 +125,9 @@ internal class ProfileAvatars(private val context: Context, private val wallet: 
     private val order = LinkedHashSet<String>()
 
     fun show(author: String, discover: Boolean) {
-        if (!author.matches(Regex("[1-9A-HJ-NP-Za-km-z]{43,45}"))) return
-        if (active.size >= 64 && author !in active) return
-        active[author] = (active[author] ?: 0) + 1
+        val references = active[author]
+        if (references == null && (active.size >= 64 || !avatarAddress.matches(author))) return
+        active[author] = (references ?: 0) + 1
         request(author, discover)
     }
     fun hide(author: String) { active[author]?.let { if (it <= 1) active.remove(author) else active[author] = it - 1 } }
