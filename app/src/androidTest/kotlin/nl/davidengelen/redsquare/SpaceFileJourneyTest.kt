@@ -69,6 +69,7 @@ class SpaceFileJourneyTest {
         NativeTalkBackObservation(folder).observe {
             launch(fixture.get("link").asString).use {
                 waitVisible("No storage provider selected.", 30_000)
+                waitForInitialAppFocus()
                 focusAndHear("shared-library", "Shared library", folder, textLabel = true)
                 click(automation, "Shared library")
                 val field = ui.onNode(hasText("Storage provider URL") and hasSetTextAction())
