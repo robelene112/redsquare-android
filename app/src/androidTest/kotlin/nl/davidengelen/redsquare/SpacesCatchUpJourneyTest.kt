@@ -590,8 +590,10 @@ class SpacesCatchUpJourneyTest {
                 observeInsets(false, "initial")
                 val switcher = hasContentDescription("Switch Space or channel") and hasClickAction()
                 val button = ui.onNode(switcher)
+                val acceptedMessage = "Separate proof conversation"
                 ui.waitUntil(25_000) {
-                    button.isDisplayed() && button.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription) == "General"
+                    button.isDisplayed() && button.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription) == "General" &&
+                        ui.onNodeWithText(acceptedMessage).isDisplayed()
                 }
                 assertTarget(switcher)
                 assertTarget(hasText("Back to your communities") and hasClickAction() and
@@ -601,8 +603,10 @@ class SpacesCatchUpJourneyTest {
                 val stableBounds = button.getUnclippedBoundsInRoot()
                 val switcherDescription = By.desc("Switch Space or channel")
                 // Advance Compose's test clock while the native dialog relinquishes its window.
-                ui.waitUntil(8_000) { device.findObject(switcherDescription) != null }
+                ui.waitUntil(8_000) { device.hasObject(switcherDescription) && device.hasObject(By.text(acceptedMessage)) }
                 captureNativeScreen(observations.resolve("channel.png"))
+                device.dumpWindowHierarchy(observations.resolve("channel.xml"))
+                checked.addProperty("visibleChannelMessage", acceptedMessage)
                 requireNotNull(device.findObject(switcherDescription)).click()
                 waitText("Your communities")
                 val drawerClose = hasText(context.getString(R.string.spaces_navigation_close)) and hasClickAction()
