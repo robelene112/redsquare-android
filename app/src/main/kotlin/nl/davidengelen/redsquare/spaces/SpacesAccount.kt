@@ -1204,11 +1204,11 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         localAction(refreshAfter = true) {
             localAccess.withLock {
                 val current = requireNotNull(client)
-                if (mutable.value.target() == target && mutable.value.draft == text)
-                    current.saveDraft(target, text)
-                val parent = current.parent(target)
-                val queued = if (parent == null) current.send(target.space, text, channel = target.channel)
-                else current.reply(target.space, parent, text, target.channel)
+                val composer = mutable.value
+                val queued = traceLocalWork("queue-composer-message") {
+                    current.sendFromComposer(target.space, target.channel, text, current.parent(target),
+                        replaceSavedDraft = composer.target() == target && composer.draft == text)
+                }
                 urgentOutbox.add(target.space)
                 wake.trySend(Unit)
                 updateWindow(target, null)

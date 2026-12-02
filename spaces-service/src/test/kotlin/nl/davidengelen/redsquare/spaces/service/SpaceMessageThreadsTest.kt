@@ -24,6 +24,39 @@ class SpaceMessageThreadsTest {
     private val clock = Clock.fixed(Instant.ofEpochMilli(1_700_000_000_000), ZoneOffset.UTC)
     private fun wallet(value: Int) = SaitoWallet.fromPrivateKey(value.toString().padStart(64, '0'))
 
+    @Test fun queuedComposerContentReplacesOnlyItsOwnSavedDraft() = runBlocking<Unit> {
+        val service = wallet(2)
+        SpacesServiceStore(files.newFolder("composer-draft-service").toPath(), service, clock).use { remote ->
+            SqliteClientFixture(files.newFile("composer-draft.sqlite").absolutePath).use { disk ->
+                val writer = SpaceClient(wallet(1), "fixture-node", service.publicKey, disk, clock) { remote.exchange(it.envelope()) }
+                val space = writer.create(SpaceProfile("Composer drafts", visibility = SpaceVisibility.PUBLIC))
+                writer.flush(space)
+                val channel = writer.community(space).channel
+                writer.saveDraft(space, "Earlier saved channel draft", channel)
+                assertThrows(IllegalArgumentException::class.java) {
+                    writer.sendFromComposer(space, channel, "", null, replaceSavedDraft = true)
+                }
+                assertEquals("Earlier saved channel draft", writer.draft(space, channel))
+                val root = writer.sendFromComposer(space, channel, "Visible channel draft", null, replaceSavedDraft = true)
+                assertEquals("", writer.draft(space, channel))
+                assertEquals(root, writer.timeline(space, channel = channel).single { it.pending }.id)
+                writer.flush(space)
+                val parent = requireNotNull(writer.message(space, root, channel))
+
+                writer.saveDraft(space, "Unrelated channel draft", channel)
+                writer.saveThreadDraft(space, parent, "Earlier saved reply draft", channel)
+                val reply = writer.sendFromComposer(space, channel, "Visible reply draft", parent, replaceSavedDraft = true)
+                assertEquals("", writer.threadDraft(space, parent, channel))
+                assertEquals(reply, writer.thread(space, parent, channel = channel).single { it.pending }.id)
+                assertEquals("Unrelated channel draft", writer.draft(space, channel))
+
+                writer.saveThreadDraft(space, parent, "Newer writing after the tap", channel)
+                writer.sendFromComposer(space, channel, "An older snapshot from the composer", parent, replaceSavedDraft = false)
+                assertEquals("Newer writing after the tap", writer.threadDraft(space, parent, channel))
+            }
+        }
+    }
+
     @Test fun acceptedSendsAdvanceTheReadCursorOnlyAcrossContiguousHistory() = runBlocking<Unit> {
         val owner = wallet(1)
         val service = wallet(2)
