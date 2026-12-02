@@ -42,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshots.Snapshot
 import nl.davidengelen.redsquare.feed.LocalPostNavigation
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -1441,7 +1442,7 @@ private class MessageRowTextStyles(val author: TextStyle, val time: TextStyle, p
             placement.visible.value = isPlacedInViewport
         }
         .testTag("spaces-message"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        ProfileAvatar(message.author, Modifier.size(38.dp), observe = false)
+        ProfileAvatar(message.author, Modifier.size(38.dp).clip(CircleShape), observe = false)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 BasicText(name, Modifier.weight(1f), style = textStyles.author)

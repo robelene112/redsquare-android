@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -282,7 +283,7 @@ internal fun SpaceRoomChannel(account: SpacesAccount, state: SpacesAccount.State
             if (camera && video != null) Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(shape)) { key(video) { TalkVideo(video, mirror) } }
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ProfileAvatar(wallet, Modifier.size(36.dp))
+                ProfileAvatar(wallet, Modifier.size(36.dp).clip(CircleShape))
                 Column(Modifier.weight(1f)) {
                     Text(name, style = MaterialTheme.typography.titleSmall)
                     if (showConnecting) Text(stringResource(R.string.talk_connecting_peer), style = MaterialTheme.typography.bodySmall)
