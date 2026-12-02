@@ -283,6 +283,11 @@ class SpacesJourneyTest {
             activity.onActivity { touchModeToRestore = it.window.decorView.isInTouchMode }
             val reactionMessage = run {
                 instrumentation.setInTouchMode(false)
+                // Android 10 can leave an existing view root in touch mode
+                // until it processes a real navigation key.
+                var windowInTouchMode = true
+                activity.onActivity { windowInTouchMode = it.window.decorView.isInTouchMode }
+                if (windowInTouchMode) check(device.pressKeyCode(KeyEvent.KEYCODE_TAB))
                 ui.waitUntil(5_000) {
                     var keyboardMode = false
                     activity.onActivity { keyboardMode = !it.window.decorView.isInTouchMode }
