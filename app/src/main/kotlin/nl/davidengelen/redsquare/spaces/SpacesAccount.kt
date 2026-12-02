@@ -498,7 +498,9 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
 
     private suspend fun flushVisible(current: SpaceClient, target: Target) {
         if (flushOutboxSpace(current, target.space)) {
-            publish(includeCommunities = false, expectedTarget = target)
+            // A local action can queue another message while a receipt is being read.
+            // Its work and the next delivery take precedence over this interim view.
+            publish(includeCommunities = false, expectedTarget = target, yieldToQueuedWork = true)
         }
     }
 
@@ -521,7 +523,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
     }
 
     private suspend fun publish(includeCommunities: Boolean = true, expectedTarget: Target? = null,
-        movedLatestWindow: Long? = null) =
+        movedLatestWindow: Long? = null, yieldToQueuedWork: Boolean = false) =
         localAccess.withLock { traceLocalWork("publish") {
         val current = client ?: return@withLock
         val before = mutable.value
@@ -529,6 +531,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         fun applies(state: State): Boolean {
             if (expectedTarget != null && (state.target() != expectedTarget || state.loadingChannel || state.projectingDestination))
                 return false
+            if (yieldToQueuedWork && (state.working || target?.space?.let(urgentOutbox::contains) == true)) return false
             return movedLatestWindow == null || target != null && !state.openingDestination() && !state.exactDestination &&
                 !state.destinationReadDenied && state.followingLatest && windowFrom(target) == null && state.windowFrom < movedLatestWindow
         }
