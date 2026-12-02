@@ -9,11 +9,13 @@ import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -54,7 +56,7 @@ internal fun ProfileAvatarScope(wallet: SaitoWallet?, backend: SaitoBackend?, en
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
 internal fun ProfileAvatar(author: String, modifier: Modifier, verified: SaitoProfile? = null,
-    showRetry: Boolean = false, cachedOnly: Boolean = false, observe: Boolean = true) {
+    showRetry: Boolean = false, cachedOnly: Boolean = false, observe: Boolean = true, circular: Boolean = false) {
     val avatars = LocalProfileAvatars.current
     if (observe) {
         ObserveProfileAvatar(avatars, author, cachedOnly)
@@ -71,7 +73,7 @@ internal fun ProfileAvatar(author: String, modifier: Modifier, verified: SaitoPr
             var hasShownPicture by remember { mutableStateOf(picture != null) }
             val imageArea = Modifier.fillMaxSize().clearAndSetSemantics { }
             if (picture == null && !hasShownPicture) {
-                GeneratedProfilePicture(author, imageArea)
+                GeneratedProfilePicture(author, imageArea, circular)
             } else {
                 // Start with the generated image if the picture arrived after mounting.
                 val fade = remember { MutableTransitionState(picture.takeIf { hasShownPicture }) }
@@ -81,8 +83,10 @@ internal fun ProfileAvatar(author: String, modifier: Modifier, verified: SaitoPr
                     modifier = imageArea,
                     animationSpec = tween(AppSpacing.transitionMillis),
                 ) { bitmap ->
-                    if (bitmap == null) GeneratedProfilePicture(author, Modifier.fillMaxSize())
-                    else Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    val fill = Modifier.fillMaxSize()
+                    if (bitmap == null) GeneratedProfilePicture(author, fill, circular)
+                    else Image(bitmap.asImageBitmap(), null, if (circular) fill.clip(CircleShape) else fill,
+                        contentScale = ContentScale.Crop)
                 }
             }
         }

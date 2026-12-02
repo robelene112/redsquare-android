@@ -1,13 +1,21 @@
 package nl.davidengelen.redsquare.feed
 
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas as BitmapCanvas
+import android.graphics.Paint
+import android.graphics.Shader
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -18,23 +26,66 @@ private val generatedIdenticons = object : LruCache<String, SaitoIdenticon>(128)
     override fun create(key: String): SaitoIdenticon = SaitoIdenticon.forAddress(key)
 }
 
-@Composable
-internal fun GeneratedProfilePicture(author: String, modifier: Modifier) {
-    val identicon = remember(author) { requireNotNull(generatedIdenticons[author]) }
-    val label = stringResource(R.string.profile_generated_picture)
-    Canvas(modifier.semantics { contentDescription = label }) {
-        drawRect(Color(SaitoIdenticon.BACKGROUND))
-        val cell = Size(size.width / 5, size.height / 5)
-        val foreground = Color(identicon.foreground)
-        // Each cell and its outline are opaque and share a color. Fill their
-        // joined bounds directly so the first avatar needs no stroke shader.
-        val edge = size.width * 0.0025f
-        val filledCell = Size(cell.width + 2 * edge, cell.height + 2 * edge)
-        identicon.cells.forEachIndexed { index, filled ->
-            if (filled) {
-                val offset = Offset(index % 5 * cell.width - edge, index / 5 * cell.height - edge)
-                drawRect(foreground, offset, filledCell)
+private inline fun SaitoIdenticon.drawCells(width: Float, height: Float, draw: (Float, Float, Float, Float) -> Unit) {
+    val cellWidth = width / 5
+    val cellHeight = height / 5
+    // The fill and outline share an opaque color, so fill their joined bounds.
+    val edge = width * 0.0025f
+    cells.forEachIndexed { index, filled ->
+        if (filled) draw(index % 5 * cellWidth - edge, index / 5 * cellHeight - edge,
+            cellWidth + 2 * edge, cellHeight + 2 * edge)
+    }
+}
+
+private data class RoundedIdenticon(val author: String, val width: Int, val height: Int)
+
+private val roundedIdenticons = object : LruCache<RoundedIdenticon, Bitmap>(1024 * 1024) {
+    override fun sizeOf(key: RoundedIdenticon, value: Bitmap): Int = value.allocationByteCount
+
+    override fun create(key: RoundedIdenticon): Bitmap {
+        val (_, width, height) = key
+        val identicon = requireNotNull(generatedIdenticons[key.author])
+        val cells = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = BitmapCanvas(cells)
+            canvas.drawColor(SaitoIdenticon.BACKGROUND)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = identicon.foreground }
+            identicon.drawCells(width.toFloat(), height.toFloat()) { left, top, cellWidth, cellHeight ->
+                canvas.drawRect(left, top, left + cellWidth, top + cellHeight, paint)
             }
+            // Bake the transparent corners once. Each conversation row can draw
+            // the same pixels without its own rounded layer and cell operations.
+            paint.shader = BitmapShader(cells, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            val rounded = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            rounded.density = Bitmap.DENSITY_NONE
+            val radius = minOf(width, height) / 2f
+            BitmapCanvas(rounded).drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, paint)
+            return rounded
+        } finally {
+            cells.recycle()
+        }
+    }
+}
+
+@Composable
+internal fun GeneratedProfilePicture(author: String, modifier: Modifier, circular: Boolean = false) {
+    val label = stringResource(R.string.profile_generated_picture)
+    val described = modifier.semantics { contentDescription = label }
+    if (circular) {
+        Spacer(described.drawWithCache {
+            val width = size.width.toInt()
+            val height = size.height.toInt()
+            val picture = if (width > 0 && height > 0) roundedIdenticons[RoundedIdenticon(author, width, height)]?.asImageBitmap() else null
+            onDrawBehind { if (picture != null) drawImage(picture) }
+        })
+        return
+    }
+    val identicon = remember(author) { requireNotNull(generatedIdenticons[author]) }
+    Canvas(described) {
+        drawRect(Color(SaitoIdenticon.BACKGROUND))
+        val foreground = Color(identicon.foreground)
+        identicon.drawCells(size.width, size.height) { left, top, cellWidth, cellHeight ->
+            drawRect(foreground, Offset(left, top), Size(cellWidth, cellHeight))
         }
     }
 }
