@@ -252,6 +252,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
                                 trace("refresh selected=${target.space.take(10)} channel=${target.channel.take(10)} start")
                                 current.refresh(target.space, channel = target.channel,
                                     from = if (target.thread == null) windowFrom(target) else null,
+                                    onLatestPage = { publishMovedLatestWindow(current, target) },
                                     beforeHistory = ::deliverQueued, beforeFollowingRead = ::deliverQueued)
                                 deliverQueued()
                                 current.parent(target)?.let { current.refreshThread(target.space, it, target.channel, windowFrom(target),
@@ -494,6 +495,17 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         }
     }
 
+    private suspend fun publishMovedLatestWindow(current: SpaceClient, target: Target) {
+        val view = mutable.value
+        if (target.thread != null || view.target() != target || view.openingDestination() || view.exactDestination ||
+            view.destinationReadDenied || !view.contentLoaded || !view.followingLatest || windowFrom(target) != null) return
+        val window = current.historyWindow(target.space, channel = target.channel)
+        if (window.loaded && window.from > view.windowFrom) {
+            trace("publish moved latest window")
+            publish(includeCommunities = false, expectedTarget = target, onlyIfFollowingLatest = true)
+        }
+    }
+
     private suspend fun flushOutboxSpace(current: SpaceClient, space: String): Boolean {
         if (!urgentOutbox.remove(space)) return false
         try { current.flush(space) }
@@ -501,13 +513,19 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         return true
     }
 
-    private suspend fun publish(includeCommunities: Boolean = true, expectedTarget: Target? = null) =
+    private suspend fun publish(includeCommunities: Boolean = true, expectedTarget: Target? = null,
+        onlyIfFollowingLatest: Boolean = false) =
         localAccess.withLock { traceLocalWork("publish") {
         val current = client ?: return@withLock
         val before = mutable.value
         val target = before.target()
-        if (expectedTarget != null && (target != expectedTarget || before.loadingChannel || before.projectingDestination))
-            return@withLock
+        fun applies(state: State): Boolean {
+            if (expectedTarget != null && (state.target() != expectedTarget || state.loadingChannel || state.projectingDestination))
+                return false
+            return !onlyIfFollowingLatest || target != null && !state.openingDestination() && !state.exactDestination &&
+                !state.destinationReadDenied && state.followingLatest && windowFrom(target) == null
+        }
+        if (!applies(before)) return@withLock
         val presentedAccessRevision = target?.let { current.readScopeRevision(it.space) }
         val visit = destinationVisit?.takeIf { it.target == target }
         val deniedDestination = visit != null && !current.destinationAccessAllowed(visit.address)
@@ -534,8 +552,7 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         synchronized(managementChanges) {
             val changes = managementProjection(current, target)
             mutable.update { previous ->
-                if (expectedTarget != null && (previous.target() != expectedTarget || previous.loadingChannel || previous.projectingDestination))
-                    return@update previous
+                if (!applies(previous)) return@update previous
                 val updated = previous.copy(communities = if (includeCommunities) communities else previous.communities,
                     communityListLoaded = includeCommunities || previous.communityListLoaded,
                     profiles = if (includeCommunities) profiles else previous.profiles + profiles)

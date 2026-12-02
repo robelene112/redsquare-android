@@ -192,7 +192,9 @@ class SpaceConversationsTest {
                     repeat(60) { author.editMessage(space, original, "Correction $it"); author.flush(space) }
                     for (index in 50..249) author.send(space, "Post $index")
                     repeat(4) { author.flush(space) }
-                    reader.refresh(space)
+                    var latestDuringRefresh: List<String>? = null
+                    reader.refresh(space, onLatestPage = { latestDuringRefresh = reader.messages(space) })
+                    assertEquals((200..249).map { "Post $it" }, latestDuringRefresh)
                     assertEquals((200..249).map { "Post $it" }, reader.messages(space))
                     assertEquals("The anchored older window receives the latest accepted correction", "Correction 59", reader.timeline(space, from = 0).first().text)
                     assertEquals(anchor, reader.readingAnchor(space))
