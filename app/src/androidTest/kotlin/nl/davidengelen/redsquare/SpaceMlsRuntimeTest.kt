@@ -58,16 +58,16 @@ class SpaceMlsRuntimeTest {
             }
             changeFailureTrigger("CREATE TRIGGER reject_owned_draft BEFORE INSERT ON entries " +
                 "WHEN NEW.key='draft' BEGIN SELECT RAISE(ABORT,'Owned draft storage failure'); END")
-            try {
-                writerStore.transaction {
-                    assertThrows(SQLiteConstraintException::class.java) { put("draft", "rejected".toByteArray()) }
-                    // Commands can handle one failed write and still commit their other work.
-                    put("handled", "saved".toByteArray())
-                }
-                val rows = readerStore.transaction { getAll(listOf("draft", "handled")) }
-                assertArrayEquals("A handled insert failure must keep the previous draft", "before".toByteArray(), rows["draft"])
-                assertArrayEquals("Other committed writes must still survive", "saved".toByteArray(), rows["handled"])
-            } finally { changeFailureTrigger("DROP TRIGGER reject_owned_draft") }
+            writerStore.transaction {
+                assertThrows(SQLiteConstraintException::class.java) { put("draft", "rejected".toByteArray()) }
+                // Commands can handle one failed write and still commit their other work.
+                put("handled", "saved".toByteArray())
+            }
+            val rows = readerStore.transaction { getAll(listOf("draft", "handled")) }
+            assertArrayEquals("A handled insert failure must keep the previous draft", "before".toByteArray(), rows["draft"])
+            assertArrayEquals("Other committed writes must still survive", "saved".toByteArray(), rows["handled"])
+            // Outer cleanup removes the entire owned database if the assertion fails.
+            changeFailureTrigger("DROP TRIGGER reject_owned_draft")
             supervisorScope {
                 val entered = CountDownLatch(1)
                 val release = CountDownLatch(1)
