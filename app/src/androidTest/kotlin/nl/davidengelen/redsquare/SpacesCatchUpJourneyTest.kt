@@ -25,7 +25,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
 import androidx.test.espresso.intent.Intents
 import androidx.test.espresso.intent.matcher.IntentMatchers.hasAction
-import androidx.test.espresso.intent.matcher.IntentMatchers.hasData
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
@@ -38,7 +37,6 @@ import nl.davidengelen.redsquare.saito.SaitoPeer
 import nl.davidengelen.redsquare.saito.SaitoWallet
 import nl.davidengelen.redsquare.spaces.AndroidSpaceClientStore
 import nl.davidengelen.redsquare.spaces.SpaceClient
-import org.hamcrest.CoreMatchers.allOf
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -775,7 +773,10 @@ class SpacesCatchUpJourneyTest {
         try {
             Intents.intending(hasAction(Intent.ACTION_VIEW)).respondWith(Instrumentation.ActivityResult(Activity.RESULT_OK, null))
             ui.onNode(update).performTouchInput { click() }
-            Intents.intended(allOf(hasAction(Intent.ACTION_VIEW), hasData(PUBLIC_BETA_REVIEW_PAGE)))
+            ui.waitUntil(10_000) { Intents.getIntents().any { it.action == Intent.ACTION_VIEW } }
+            val opened = Intents.getIntents().filter { it.action == Intent.ACTION_VIEW }
+            assertEquals(1, opened.size)
+            assertEquals(PUBLIC_BETA_REVIEW_PAGE, opened.single().dataString)
         } finally { Intents.release() }
     }
 
