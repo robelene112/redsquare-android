@@ -7,10 +7,12 @@ import android.content.Intent
 import nl.davidengelen.redsquare.ui.InlineStatus
 import nl.davidengelen.redsquare.ui.StatusTone
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector2D
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
@@ -45,7 +47,10 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutBoundsHolder
+import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
@@ -75,12 +80,16 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -1709,9 +1718,10 @@ private val spaceReactionChoices = listOf("👍", "❤️", "🔥", "🎉", "�
     }
     val hasMore = message.reactionsHaveMore || shown.size < message.reactions.size
     val choose: ((String) -> Unit)? = react?.let { action -> { emoji -> lastChoice = emoji; action(emoji) } }
+    val scope = rememberCoroutineScope()
     Layout(
-        modifier = Modifier.fillMaxWidth().animateContentSize(tween(AppSpacing.transitionMillis)),
-        measurePolicy = ReactionFooterMeasure,
+        modifier = Modifier.fillMaxWidth().clipToBounds(),
+        measurePolicy = remember(message.id, scope) { ReactionFooterMeasure(scope) },
         content = {
             shown.forEach { reaction ->
                 key(reaction.emoji) {
@@ -1747,34 +1757,58 @@ private val spaceReactionChoices = listOf("👍", "❤️", "🔥", "🎉", "�
     }
 }
 
-// Measure only the actions this message actually has and retain their composition
-// when an incoming chip adds another line.
-private val ReactionFooterMeasure = MeasurePolicy { measurables, constraints ->
-    val horizontalGap = 6.dp.roundToPx()
-    val verticalGap = 4.dp.roundToPx()
-    val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
-    val actions = measurables.map { it.measure(childConstraints) }
-    val left = IntArray(actions.size)
-    val top = IntArray(actions.size)
-    var rowEnd = 0
-    var rowTop = 0
-    var rowHeight = 0
-    var widestRow = 0
-    actions.forEachIndexed { index, action ->
-        if (rowEnd > 0 && action.width > constraints.maxWidth - rowEnd - horizontalGap) {
-            rowTop += rowHeight + verticalGap
-            rowEnd = 0
-            rowHeight = 0
+private val reactionFooterResize = tween<IntSize>(AppSpacing.transitionMillis)
+
+// Keep the action nodes when an incoming chip adds another line. A new
+// message has no previous height to animate from.
+private class ReactionFooterMeasure(private val scope: CoroutineScope) : MeasurePolicy {
+    private var targetSize: IntSize? = null
+    private var sizeAnimation: Animatable<IntSize, AnimationVector2D>? = null
+    private var resizeJob: Job? = null
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val horizontalGap = 6.dp.roundToPx()
+        val verticalGap = 4.dp.roundToPx()
+        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val actions = measurables.map { it.measure(childConstraints) }
+        val left = IntArray(actions.size)
+        val top = IntArray(actions.size)
+        var rowEnd = 0
+        var rowTop = 0
+        var rowHeight = 0
+        var widestRow = 0
+        actions.forEachIndexed { index, action ->
+            if (rowEnd > 0 && action.width > constraints.maxWidth - rowEnd - horizontalGap) {
+                rowTop += rowHeight + verticalGap
+                rowEnd = 0
+                rowHeight = 0
+            }
+            val start = if (rowEnd == 0) 0 else rowEnd + horizontalGap
+            left[index] = start
+            top[index] = rowTop
+            rowEnd = start + action.width
+            rowHeight = maxOf(rowHeight, action.height)
+            widestRow = maxOf(widestRow, rowEnd)
         }
-        val start = if (rowEnd == 0) 0 else rowEnd + horizontalGap
-        left[index] = start
-        top[index] = rowTop
-        rowEnd = start + action.width
-        rowHeight = maxOf(rowHeight, action.height)
-        widestRow = maxOf(widestRow, rowEnd)
+        val target = IntSize(constraints.constrainWidth(widestRow), constraints.constrainHeight(rowTop + rowHeight))
+        val displayed = if (isLookingAhead) target else animatedSize(target)
+        return layout(constraints.constrainWidth(displayed.width), constraints.constrainHeight(displayed.height)) {
+            actions.forEachIndexed { index, action -> action.placeRelative(left[index], top[index]) }
+        }
     }
-    layout(constraints.constrainWidth(widestRow), constraints.constrainHeight(rowTop + rowHeight)) {
-        actions.forEachIndexed { index, action -> action.placeRelative(left[index], top[index]) }
+
+    private fun animatedSize(target: IntSize): IntSize {
+        val previous = targetSize
+        if (previous != target) {
+            targetSize = target
+            if (previous != null) {
+                val animation = sizeAnimation ?: Animatable(previous, IntSize.VectorConverter, IntSize(1, 1))
+                    .also { sizeAnimation = it }
+                resizeJob?.cancel()
+                resizeJob = scope.launch { animation.animateTo(target, reactionFooterResize) }
+            }
+        }
+        return sizeAnimation?.value ?: target
     }
 }
 
