@@ -117,7 +117,8 @@ class SocialPushPreviewTest {
                         }
                         retainDismissal()
                         val gestureStarted = android.os.SystemClock.elapsedRealtime()
-                        card.swipe(Direction.RIGHT, 1.0f)
+                        // Match the native group alert gesture so a busy runner can deliver the full drag.
+                        card.swipe(Direction.RIGHT, 1.0f, 1_000)
                         observation.addProperty("gestureMillis", android.os.SystemClock.elapsedRealtime() - gestureStarted)
                         val hidden = device.wait(Until.gone(By.text("Replied to your post")), 5_000)
                         observation.addProperty("textHidden", hidden)
