@@ -23,7 +23,8 @@ jobs:
           system_profiler SPDisplaysDataType > mac-evidence/host-graphics.txt
           sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           export PATH="$(dirname "$sdkmanager"):$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          scripts/ci-sdk-install "$sdkmanager" emulator 'system-images;android-37.0;google_apis;x86_64'
+          python3 -c 'import subprocess, sys; subprocess.run(sys.argv[1:], check=True, timeout=300)' \
+              "$sdkmanager" "--sdk_root=$ANDROID_HOME" emulator 'system-images;android-37.0;google_apis;x86_64'
           emulator -accel-check | tee mac-evidence/acceleration.txt
           emulator -version | tee mac-evidence/emulator-version.txt
           export ANDROID_AVD_HOME="$(mktemp -d "$RUNNER_TEMP/redsquare-stock-avd.XXXXXX")"
