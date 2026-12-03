@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
@@ -466,25 +467,28 @@ class MainActivity : ComponentActivity() {
                 if (address != null && walletExport.message == R.string.wallet_export_saved) dismissBackupReminder()
             }
             var updateAvailable by remember { mutableStateOf(false) }
-            var updateCheck by remember { mutableIntStateOf(0) }
             DisposableEffect(Unit) {
+                val fixtureEndpoint = if (BuildConfig.DEBUG) intent.getStringExtra("reviewManifestUrl") else null
+                val updateEndpoint = fixtureEndpoint ?: PreviewUpdates.MANIFEST.takeIf { BuildConfig.REVIEW_BUILD }
+                var updateCheck: Job? = null
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
-                        updateCheck++
                         nl.davidengelen.redsquare.notifications.PushRegistration.request(applicationContext)
+                        if (updateEndpoint != null) {
+                            updateCheck?.cancel()
+                            updateCheck = scope.launch {
+                                updateAvailable = withContext(Dispatchers.IO) {
+                                    val version = packageManager.getPackageInfo(packageName, 0).longVersionCode
+                                    PreviewUpdates.hasNewerBuild(updateEndpoint, version)
+                                }
+                            }
+                        }
                     }
                 }
                 lifecycle.addObserver(observer)
-                onDispose { lifecycle.removeObserver(observer) }
-            }
-            LaunchedEffect(updateCheck) {
-                val fixtureEndpoint = if (BuildConfig.DEBUG) intent.getStringExtra("reviewManifestUrl") else null
-                if (updateCheck > 0 && (BuildConfig.REVIEW_BUILD || fixtureEndpoint != null)) {
-                    val endpoint = fixtureEndpoint ?: PreviewUpdates.MANIFEST
-                    updateAvailable = withContext(Dispatchers.IO) {
-                        val version = packageManager.getPackageInfo(packageName, 0).longVersionCode
-                        PreviewUpdates.hasNewerBuild(endpoint, version)
-                    }
+                onDispose {
+                    lifecycle.removeObserver(observer)
+                    updateCheck?.cancel()
                 }
             }
             LaunchedEffect(retry) {
