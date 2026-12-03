@@ -620,7 +620,10 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
             // A new account starts fetching immediately, even when no cached page can draw.
             val warm = mutable.value.ready
             val frameRendered = warm && awaitActivityFrame()
-            if (fixtureTrace) trace("foreground-refresh warm=$warm rendered=$frameRendered uptimeNs=${android.os.SystemClock.elapsedRealtimeNanos()}")
+            if (fixtureTrace) {
+                trace("foreground-refresh warm=$warm rendered=$frameRendered uptimeNs=${System.nanoTime()} " +
+                    "elapsedRealtimeNs=${android.os.SystemClock.elapsedRealtimeNanos()}")
+            }
             while (isActive) { wake.trySend(Unit); delay(5_000) }
         }
         if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE) {

@@ -200,30 +200,35 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    @OptIn(ExperimentalLayoutApi::class)
     private suspend fun awaitRenderedSpacesFrame(): Boolean {
         val targetWindow = window
         val startedAt = System.nanoTime()
-        val rendered = CompletableDeferred<Long>()
+        val rendered = CompletableDeferred<Unit>()
         val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
             val intendedVsync = metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
             val duration = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
-            if (intendedVsync > 0 && duration > 0 && duration >= startedAt - intendedVsync) {
-                rendered.complete(intendedVsync + duration)
+            if (!rendered.isCompleted && intendedVsync > 0 && duration > 0 && duration >= startedAt - intendedVsync) {
+                if (BuildConfig.SPACES_SCALE_FIXTURE) {
+                    val callbackUptime = System.nanoTime()
+                    val callbackElapsedRealtime = android.os.SystemClock.elapsedRealtimeNanos()
+                    android.util.Log.i("SpacesScaleProof", "foreground-rendered completedUptimeNs=${intendedVsync + duration} " +
+                        "callbackUptimeNs=$callbackUptime callbackElapsedRealtimeNs=$callbackElapsedRealtime")
+                }
+                rendered.complete(Unit)
             }
         }
         targetWindow.addOnFrameMetricsAvailableListener(listener, Handler(mainLooper))
         return try {
-            val completedAt = withTimeoutOrNull(1_000) { rendered.await() } ?: return false
-            if (BuildConfig.SPACES_SCALE_FIXTURE) {
-                android.util.Log.i("SpacesScaleProof", "foreground-rendered completedUptimeNs=$completedAt callbackUptimeNs=${System.nanoTime()}")
-            }
-            true
+            withTimeoutOrNull(1_000) {
+                rendered.await()
+                true
+            } ?: false
         } finally {
             targetWindow.removeOnFrameMetricsAvailableListener(listener)
         }
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) incomingVaultFiles.receive(this, intent)
