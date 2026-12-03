@@ -297,8 +297,8 @@ def sample_hwui_frames(shell, evidence, package, name, ceiling, allow_empty=Fals
         time.sleep(.15)
 
 
-def diagnose_scroll(adb, evidence, package, open_fixture, thresholds):
-    """Measure the native cold route and a short scroll series on one owned device."""
+def diagnose_scroll(adb, evidence, package, open_fixture, return_to_fixture, thresholds):
+    """Compare cold opens, warm scrolls and foreground returns on one owned device."""
     def shell(*parts):
         return adb('shell', shlex.join(parts)).decode()
 
@@ -321,7 +321,9 @@ def diagnose_scroll(adb, evidence, package, open_fixture, thresholds):
 
     cold_pids = []
     cold_frames = []
-    config = FRAME_TIMELINE_TRACE + 'duration_ms: 180000\nwrite_into_file: true\nfile_write_period_ms: 5000\n'
+    returns = []
+    previous_idle = 0
+    config = FRAME_TIMELINE_TRACE + 'duration_ms: 360000\nwrite_into_file: true\nfile_write_period_ms: 5000\n'
     with capture_trace(adb, evidence, config):
         for trial in range(1, 4):
             name = f'cold-{trial}'
@@ -358,12 +360,39 @@ def diagnose_scroll(adb, evidence, package, open_fixture, thresholds):
         if int(shell('pidof', package)) != cold_pids[-1]:
             raise RuntimeError('The warm series was interrupted by a process restart')
 
+        for trial in range(1, 13):
+            name = f'foreground-{trial:02}'
+            hot = trial % 2 == 1
+            shell('input', 'keyevent', 'KEYCODE_HOME')
+            deadline = time.monotonic() + 12
+            while True:
+                log = adb('logcat', '-d', '-s', f'{TAG}:I', '*:S', timeout=15).decode()
+                idle = [int(value) for value in re.findall(r'\bidle (\d+) ', log) if int(value) > previous_idle]
+                if idle:
+                    previous_idle = idle[-1]
+                    break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f'{name} did not stop polling in the background')
+                time.sleep(.15)
+            reset_frames()
+            return_to_fixture(name, hot)
+            log = adb('logcat', '-d', '-s', f'{TAG}:I', '*:S', timeout=15).decode()
+            foreground = [int(value) for value in re.findall(r'\bforeground (\d+) true true ', log)
+                          if int(value) > previous_idle]
+            if len(foreground) != 1 or int(shell('pidof', package)) != cold_pids[-1]:
+                raise RuntimeError(f'{name} did not return to the same process and restart polling once')
+            frames = observe(name)
+            returns.append({'trial': trial, 'hot': hot, 'idleNs': previous_idle, 'foregroundNs': foreground[0],
+                            'maximumFrameworkFrameMs': max(frame['durationMs'] for frame in frames)})
+
     warm_completed = sum(stage['completedFrames'] for name, stage in stages.items() if re.match(r'warm-\d+-swipe-', name))
     warm_observed = len(measured_warm)
     warm_missed = sum(frame['missedBudget'] for frame in measured_warm)
     return {
         'coldPids': cold_pids,
         'coldMaximumFrameMsByLaunch': cold_frames,
+        'foregroundReturns': returns,
+        'nativeTrace': analyse_trace(evidence, stages),
         'warmCompleted': warm_completed,
         'warmObserved': warm_observed,
         'warmMissed': warm_missed,

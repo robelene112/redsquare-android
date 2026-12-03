@@ -191,22 +191,33 @@ with host_dir as temporary, (evidence / 'host.log').open('wb') as host_log:
         receipt = json.loads(observed[0])
         if receipt['manifestSha256'] != sha(fixture / 'fixture.json') or receipt['authenticatedLocalRows'] != expected_rows:
             raise RuntimeError('Android imported a different fixture')
-        def open_fixture(open_log, screen_log, seconds):
-            adb('shell', 'am', 'force-stop', package)
+        def verify_fixture_route(key, open_log, screen_log, maximum_seconds, expected, require_read):
             reads_before_open = request('status')['readRequests']
-            launch = ['am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', endpoints['hotLink'],
+            launch = ['am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', endpoints[key],
                       '-p', package, '--es', 'feedPeerUrl', f'ws://127.0.0.1:{local_port}/wsopen']
-            (evidence / open_log).write_bytes(adb('shell', shlex.join(launch), timeout=seconds))
-            deadline = time.monotonic() + seconds
-            latest = f"record {manifest['hotChannelMessages']}.".encode()
+            (evidence / open_log).write_bytes(adb('shell', shlex.join(launch), timeout=maximum_seconds))
+            deadline = time.monotonic() + maximum_seconds
             while True:
                 document = fresh_hierarchy(adb, '/sdcard/spaces-scale-smoke.xml', evidence / screen_log)
-                if (document is not None and b'Benchmark Space 001' in document and latest in document and
-                        request('status')['readRequests'] > reads_before_open):
+                if (document is not None and all(marker in document for marker in expected) and
+                        (not require_read or request('status')['readRequests'] > reads_before_open)):
                     return
                 if time.monotonic() >= deadline:
-                    raise RuntimeError('Cold launch did not render the signed latest fixture message')
+                    raise RuntimeError(f'{screen_log} did not render the expected signed fixture route')
                 time.sleep(.2)
+
+        latest = f"record {manifest['hotChannelMessages']}.".encode()
+
+        def open_fixture(open_log, screen_log, seconds):
+            adb('shell', 'am', 'force-stop', package)
+            verify_fixture_route('hotLink', open_log, screen_log, seconds,
+                                 (b'Benchmark Space 001', latest), require_read=True)
+
+        def return_to_fixture(name, hot):
+            if hot:
+                verify_fixture_route('hotMessageLink', f'{name}-launch.txt', f'{name}.xml', 30, (b'Benchmark Space 001', latest), require_read=False)
+            else:
+                verify_fixture_route('unrelatedLink', f'{name}-launch.txt', f'{name}.xml', 30, ('General • Benchmark Space 002 • record'.encode(),), require_read=False)
 
         open_fixture('external-open.txt', 'actual-screen.xml', 40)
         pid = int(adb('shell', 'pidof', package).decode().strip())
@@ -244,7 +255,7 @@ with host_dir as temporary, (evidence / 'host.log').open('wb') as host_log:
                     (evidence / f'art-profile-{stage}.txt').write_text(status[0])
                 return re.findall(r'\[status=([a-z-]+)\]', status[1]) if status else []
             summary['artCompilationBefore'] = capture_art_status('before')
-            summary['diagnostic'] = diagnose_scroll(adb, evidence, package, open_fixture,
+            summary['diagnostic'] = diagnose_scroll(adb, evidence, package, open_fixture, return_to_fixture,
                 json.loads(contract.read_text())['thresholds'])
             summary['artCompilationAfter'] = capture_art_status('after')
             (evidence / 'application-logcat.txt').write_bytes(adb('logcat', '-d', '-v', 'threadtime', '-s',
