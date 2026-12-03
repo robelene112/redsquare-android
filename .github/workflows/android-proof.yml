@@ -30,7 +30,7 @@ jobs:
           export ANDROID_AVD_HOME="$(mktemp -d "$RUNNER_TEMP/redsquare-stock-avd.XXXXXX")"
           printf 'no\n' | avdmanager create avd --name redsquare-proof --package 'system-images;android-37.0;google_apis;x86_64'
           printf '%s\n' 'disk.dataPartition.size=2G' >> "$ANDROID_AVD_HOME/redsquare-proof.avd/config.ini"
-          emulator -avd redsquare-proof -accel on -gpu host -cores 3 -memory 4096 -no-snapshot -no-boot-anim -no-audio -no-window > mac-evidence/emulator.log 2>&1 &
+          emulator -avd redsquare-proof -accel on -gpu host -use-host-vulkan -cores 3 -memory 4096 -no-snapshot -no-boot-anim -no-audio > mac-evidence/emulator.log 2>&1 &
           launcher=$!
           trap 'kill "$launcher" 2>/dev/null || true' EXIT
           adb start-server
@@ -45,6 +45,8 @@ jobs:
           adb shell getconf _NPROCESSORS_ONLN > mac-evidence/guest-cores.txt
           adb shell cat /proc/meminfo > mac-evidence/guest-memory.txt
           adb shell cmd gpu vkjson > mac-evidence/vulkan.json
+          python3 -c 'import json; inventory=json.load(open("mac-evidence/vulkan.json")); print([x["properties"]["deviceName"] for x in inventory["devices"]]); assert inventory["devices"]'
+          adb shell service check window | grep -Fx 'Service window: found'
           adb shell svc power stayon true
           adb shell wm dismiss-keyguard
           adb shell am force-stop com.android.settings
