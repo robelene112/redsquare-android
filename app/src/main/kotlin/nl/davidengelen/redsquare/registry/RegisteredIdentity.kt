@@ -84,9 +84,7 @@ private class RegisteredIdentities(
     val labels = mutableStateMapOf<String, RegisteredIdentityLabel>()
     val directoryLabels = mutableStateMapOf<String, RegisteredIdentityLabel>()
     private val inFlight = mutableSetOf<String>()
-    private val pending = Channel<String>(Channel.UNLIMITED)
     private val directoryInFlight = mutableSetOf<String>()
-    private val directoryPending = Channel<String>(Channel.UNLIMITED)
     private val visible = mutableMapOf<String, Int>()
     private val directoryRetry = VisibleNameRetry(scope, { it in visible && it !in labels }, ::requestDirectory)
     private val selectedRetry = VisibleNameRetry(scope, { it in visible && it !in labels }, ::request)
@@ -102,10 +100,9 @@ private class RegisteredIdentities(
     }
     private val proofInFlight = mutableSetOf<String>()
     private val proofLimit = Semaphore(4)
-    private var selectedConnection: SaitoPeer? = null
 
 
-    fun close() { scope.cancel(); pending.close(); directoryPending.close() }
+    fun close() { scope.cancel(); selectedRetry.close(); directoryRetry.close() }
 
     fun retain(publicKey: String) {
         val existing = visible[publicKey]
@@ -133,7 +130,7 @@ private class RegisteredIdentities(
 
     private fun requestDirectory(publicKey: String) {
         if (wallet != null && directoryEndpoint != null && publicKey !in labels &&
-            directoryInFlight.add(publicKey)) directoryPending.trySend(publicKey)
+            directoryInFlight.add(publicKey)) directoryRetry.enqueue(publicKey)
     }
 
     suspend fun loadCached(publicKeys: Set<String>) {
@@ -168,10 +165,9 @@ private class RegisteredIdentities(
             if (cached != null) {
                 labels[publicKey] = RegisteredIdentityLabel(cached)
                 inFlight.remove(publicKey)
-                closeSelectedWhenIdle()
             } else {
                 if (!directoryRetry.isScheduled(publicKey)) requestDirectory(publicKey)
-                if (wallet != null) pending.send(publicKey) else inFlight.remove(publicKey)
+                if (wallet != null) selectedRetry.enqueue(publicKey) else inFlight.remove(publicKey)
             }
         }
     }
@@ -215,72 +211,28 @@ private class RegisteredIdentities(
         saved.forEach { showDirectoryLabel(it, cached = false) }
     }
 
-    private suspend fun discoverDirectory() {
-        while (true) {
-            val keys = directoryRetry.nextBatch(directoryPending) ?: return
-            val dropped = keys.filter { it !in visible || it in labels }
-            dropped.forEach { directoryInFlight.remove(it) }
-            keys.removeAll(dropped.toSet())
-            if (keys.isEmpty()) continue
-            var successfulRead = false
-            var timedOut = false
-            try {
-                val names = withContext(Dispatchers.IO) {
-                    // A disposable read-only peer identity is separate from the user's account wallet.
-                    SaitoPeer(SaitoWallet.create(), requireNotNull(directoryEndpoint)).use { peer ->
-                        RegistryLookup(peer, registrar).hints(keys)
-                    }
-                }
-                successfulRead = true
-                saveDirectoryLabels(names, IdentityNameOrigin.DIRECTORY)
-            } catch (_: TimeoutCancellationException) {
-                currentCoroutineContext().ensureActive()
-                timedOut = true
+    private suspend fun discoverDirectory() = directoryRetry.discover(directoryInFlight,
+        { it in visible && it !in labels }) { keys ->
+        val names = withContext(Dispatchers.IO) {
+            // A disposable read-only peer identity is separate from the user's account wallet.
+            SaitoPeer(SaitoWallet.create(), requireNotNull(directoryEndpoint)).use { peer ->
+                RegistryLookup(peer, registrar).hints(keys)
             }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { /* A directory outage never changes author identity or ownership. */ }
-            finally {
-                keys.forEach { directoryInFlight.remove(it) }
-                directoryRetry.afterRead(keys, successfulRead, timedOut)
-            }
+        }
+        saveDirectoryLabels(names, IdentityNameOrigin.DIRECTORY)
+    }
+
+    private suspend fun discoverSelected() = selectedRetry.discover(inFlight,
+        { it in visible && labels[it]?.saveError != false }) { keys ->
+        // Separate leases share the authenticated socket. A failed map can only cancel its own callbacks.
+        SaitoPeer(requireNotNull(wallet), endpoint).use { peer ->
+            val hints = withContext(Dispatchers.IO) { RegistryLookup(peer, registrar).hints(keys) }
+            hints.forEach { (key, name) -> verifyHint(key, name) }
+            saveDirectoryLabels(hints, IdentityNameOrigin.SELECTED_NODE)
         }
     }
 
-    private suspend fun discoverSelected() {
-        try {
-            while (true) {
-                val keys = selectedRetry.nextBatch(pending) ?: return
-                val dropped = keys.filter { it !in visible || labels[it]?.saveError == false }
-                dropped.forEach { inFlight.remove(it) }
-                keys.removeAll(dropped.toSet())
-                if (keys.isEmpty()) { closeSelectedWhenIdle(); continue }
-                var successfulRead = false
-                var timedOut = false
-                try {
-                    val peer = selectedConnection ?: SaitoPeer(requireNotNull(wallet), endpoint)
-                        .also { selectedConnection = it }
-                    val hints = withContext(Dispatchers.IO) { RegistryLookup(peer, registrar).hints(keys) }
-                    successfulRead = true
-                    // Start ownership requests eagerly, but never await their callbacks to display a map.
-                    // The authenticated connection can serve the next map while these checks are pending.
-                    hints.forEach { (key, name) -> verifyHint(peer, key, name) }
-                    saveDirectoryLabels(hints, IdentityNameOrigin.SELECTED_NODE)
-                } catch (_: TimeoutCancellationException) {
-                    currentCoroutineContext().ensureActive()
-                    timedOut = true
-                    selectedConnection?.close(); selectedConnection = null
-                } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { selectedConnection?.close(); selectedConnection = null }
-                finally {
-                    keys.forEach { inFlight.remove(it) }
-                    selectedRetry.afterRead(keys, successfulRead, timedOut)
-                    closeSelectedWhenIdle()
-                }
-            }
-        } finally { selectedConnection?.close(); selectedConnection = null }
-    }
-
-    private fun verifyHint(peer: SaitoPeer, publicKey: String, name: String) {
+    private fun verifyHint(publicKey: String, name: String) {
         if (!proofInFlight.add(publicKey)) return
         scope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -288,7 +240,9 @@ private class RegisteredIdentities(
                     if (!withContext(Dispatchers.Main.immediate) {
                         publicKey in visible && labels[publicKey]?.saveError != false
                     }) return@withPermit
-                    val record = RegistryLookup(peer, registrar).namecheck(name) ?: return@withPermit
+                    val record = SaitoPeer(requireNotNull(wallet), endpoint).use {
+                        RegistryLookup(it, registrar).namecheck(name)
+                    } ?: return@withPermit
                     require(record.publicKey == publicKey && record.active)
                     val commitJob = currentCoroutineContext().job
                     val saveError = try {
@@ -309,15 +263,7 @@ private class RegisteredIdentities(
             catch (_: Exception) { /* Display labels do not become ownership evidence after a failed proof. */ }
             finally { withContext(NonCancellable + Dispatchers.Main) {
                 proofInFlight.remove(publicKey)
-                closeSelectedWhenIdle()
             } }
-        }
-    }
-
-    private fun closeSelectedWhenIdle() {
-        if (inFlight.isEmpty() && proofInFlight.isEmpty()) {
-            selectedConnection?.close()
-            selectedConnection = null
         }
     }
 
@@ -329,42 +275,62 @@ private class VisibleNameRetry(private val scope: CoroutineScope, private val ne
     private val request: (String) -> Unit) {
     private val jobs = mutableMapOf<String, Job>()
     private val failures = mutableMapOf<String, Int>()
-    private val individual = mutableSetOf<String>()
-    private var nextKey: String? = null
+    private val singletonRetryKeys = mutableSetOf<String>()
+    private val batches = Channel<String>(Channel.UNLIMITED)
+    private val singles = Channel<String>(Channel.UNLIMITED)
+
+    fun enqueue(key: String) {
+        val queue = if (key in singletonRetryKeys) singles else batches
+        queue.trySend(key)
+    }
+
+    fun close() { batches.close(); singles.close() }
 
     fun isScheduled(key: String): Boolean = key in jobs
 
     fun release(key: String) {
         jobs.remove(key)?.cancel()
         failures.remove(key)
-        individual.remove(key)
+        singletonRetryKeys.remove(key)
     }
 
-    suspend fun nextBatch(pending: Channel<String>): MutableList<String>? {
-        val first = nextKey ?: pending.receiveCatching().getOrNull() ?: return null
-        nextKey = null
-        val keys = mutableListOf(first)
-        if (first in individual) return keys
-        delay(20)
-        while (keys.size < 50) {
-            val next = pending.tryReceive().getOrNull() ?: break
-            if (next in individual) {
-                nextKey = next
-                break
+    suspend fun discover(inFlight: MutableSet<String>, shouldRead: (String) -> Boolean,
+        fetch: suspend (List<String>) -> Unit) = coroutineScope {
+        suspend fun read(keys: List<String>) {
+            val visibleKeys = keys.filter(shouldRead)
+            var successful = false
+            var timedOut = false
+            try {
+                if (visibleKeys.isNotEmpty()) {
+                    fetch(visibleKeys)
+                    successful = true
+                }
+            } catch (_: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                timedOut = true
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* An unavailable peer never changes author identity or ownership. */ }
+            finally {
+                keys.forEach { inFlight.remove(it) }
+                afterRead(visibleKeys, successful, timedOut)
             }
-            keys.add(next)
         }
-        return keys
+        // Bound fallback requests without delaying fresh authors behind missing callbacks.
+        repeat(4) { launch { for (key in singles) read(listOf(key)) } }
+        for (first in batches) {
+            val keys = mutableListOf(first)
+            delay(20)
+            while (keys.size < 50) keys += batches.tryReceive().getOrNull() ?: break
+            read(keys)
+        }
     }
 
-    fun afterRead(keys: Collection<String>, successful: Boolean, timedOut: Boolean) {
+    private fun afterRead(keys: Collection<String>, successful: Boolean, timedOut: Boolean) {
         keys.forEach { key ->
             if (!needed(key) || !scope.isActive) { release(key); return@forEach }
             jobs.remove(key)?.cancel()
-            // A stalled reverse lookup can withhold the entire response. Retry that batch's
-            // authors independently, using the same queue and backoff as ordinary reads.
-            if (timedOut && keys.size > 1) individual.add(key)
-            if (successful) individual.remove(key)
+            if (timedOut && keys.size > 1) singletonRetryKeys.add(key)
+            if (successful) singletonRetryKeys.remove(key)
             val pause = if (successful) { failures.remove(key); 5 * 60_000L }
                 else {
                     val attempt = ((failures[key] ?: 0) + 1).coerceAtMost(7)

@@ -1,10 +1,15 @@
 package nl.davidengelen.redsquare
 
+import android.os.SystemClock
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import nl.davidengelen.redsquare.registry.RegisteredNameStore
 import nl.davidengelen.redsquare.saito.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -14,43 +19,75 @@ import org.junit.Test
 class NameDirectoryRecoveryTest {
     @get:Rule val ui = createEmptyComposeRule()
 
-    @Test fun anUnansweredAuthorCannotBlockAnotherAuthorsDirectoryName() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val silent = SaitoWallet.create()
-        val responsive = SaitoWallet.create()
-        val name = "ResponsiveAuthor@saito"
-        val silentRow = postingArchiveRow(SaitoTransaction.create(silent,
-            RedSquarePosts.message("This author's name callback does not arrive"), 1_700_000_010_000L))
-        val responsiveRow = postingArchiveRow(SaitoTransaction.create(responsive,
-            RedSquarePosts.message("This author's name is available"), 1_700_000_000_000L))
-        val directory = ControlledFeedPeer("[]", registryResponse = { criteria ->
-            JsonObject().apply {
-                if (criteria.getAsJsonArray("keys").any { it.asString == responsive.publicKey })
-                    addProperty(responsive.publicKey, name)
+    @Test fun unansweredAuthorsCannotBlockAnotherAuthorsDirectoryName() = recoverBatch(selectedNode = false)
+
+    @Test fun unansweredAuthorsCannotBlockASelectedNodeNameOrItsSignedProof() = recoverBatch(selectedNode = true)
+
+    private fun recoverBatch(selectedNode: Boolean) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        fun asset(name: String) = instrumentation.context.assets.open(name).bufferedReader().use {
+            JsonParser.parseReader(it).asJsonObject
+        }
+        val reference = asset("native-registry-reference.json")
+        val proof = reference.getAsJsonArray("rows")
+        val responsiveRow = asset("native-feed-reference.json").getAsJsonObject("archiveRow")
+        val responsive = responsiveRow.get("field2").asString
+        val name = proof.first().asJsonObject.get("identifier").asString
+        val silent = List(2) { SaitoWallet.create() }
+        val silentKeys = silent.map { it.publicKey }.toSet()
+        val allAuthors = silentKeys + responsive
+        val silentRows = silent.mapIndexed { index, author ->
+            postingArchiveRow(SaitoTransaction.create(author, RedSquarePosts.message("Waiting for a name"),
+                responsiveRow.get("created_at").asLong + (index + 1) * 1000L))
+        }
+        val initialBatchAt = AtomicLong(0)
+        val individualReads = ConcurrentHashMap<String, Long>()
+        val withhold: (JsonObject) -> Boolean = { criteria ->
+            val keys = criteria.getAsJsonArray("keys")?.map { it.asString }?.toSet().orEmpty()
+            val now = SystemClock.elapsedRealtime()
+            if (keys.containsAll(allAuthors)) initialBatchAt.compareAndSet(0, now)
+            val singleKey = keys.singleOrNull()
+            if (initialBatchAt.get() > 0 && singleKey != null && singleKey in allAuthors)
+                individualReads.putIfAbsent(singleKey, now)
+            keys.any { it in silentKeys }
+        }
+        val answer: (JsonObject) -> String = { criteria ->
+            if (criteria.get("request").asString == "registry namecheck") {
+                assertEquals(name, criteria.get("identifier").asString)
+                proof.toString()
+            } else JsonObject().apply {
+                if (criteria.getAsJsonArray("keys").any { it.asString == responsive }) addProperty(responsive, name)
             }.toString()
-        }, archiveResponse = { error("A name directory must never receive content requests") })
-        directory.withholdRegistryReply = { criteria ->
-            criteria.getAsJsonArray("keys").any { it.asString == silent.publicKey }
         }
-        fun requestedKeys() = directory.registryQueries.map { query ->
-            query.getAsJsonArray("keys").map { it.asString }.toSet()
-        }
+        val directory = ControlledFeedPeer("[]", registryResponse = answer,
+            archiveResponse = { error("A name directory must never receive content requests") })
+        directory.withholdRegistryReply = withhold
         directory.start().use { server ->
-            withAppFrameFixture("directory-batch-recovery", "name-directory-recovery-evidence",
-                feedRows = "[$silentRow,$responsiveRow]", registryResponse = { "{}" },
-                nameDirectoryPeerUrl = "ws://127.0.0.1:${server.port}/wsopen") {
+            val source = if (selectedNode) "selected" else "directory"
+            withAppFrameFixture("$source-batch-recovery", "name-directory-recovery-evidence",
+                feedRows = (silentRows + responsiveRow).joinToString(prefix = "[", postfix = "]"),
+                configurePeer = { if (selectedNode) it.withholdRegistryReply = withhold },
+                registryResponse = if (selectedNode) answer else { _ -> "{}" },
+                nameDirectoryPeerUrl = if (selectedNode) null else "ws://127.0.0.1:${server.port}/wsopen") {
                 ui.waitUntil(15_000) { ui.onNodeWithText("Later").isDisplayed() }
                 ui.onNodeWithText("Later").performClick()
-                ui.waitUntil(10_000) {
-                    requestedKeys().any { it.containsAll(setOf(silent.publicKey, responsive.publicKey)) }
+                ui.waitUntil(10_000) { initialBatchAt.get() > 0 }
+                ui.waitUntil(21_000) { individualReads.keys.containsAll(allAuthors) }
+                assertTrue("Both silent and responsive callbacks must be in flight without serial timeouts",
+                    allAuthors.all { individualReads.getValue(it) - initialBatchAt.get() < 21_000 })
+                val author = hasText(name) and hasContentDescription("View profile for $name")
+                ui.waitUntil(10_000) { ui.onAllNodes(author).fetchSemanticsNodes().isNotEmpty() }
+                ui.onNode(author).performScrollTo().assertIsDisplayed()
+                if (selectedNode) {
+                    val store = RegisteredNameStore(context, responsive, reference.get("registrar").asString)
+                    ui.waitUntil(10_000) { store.load()?.name?.publicKey == responsive }
+                    assertEquals(name, store.load()?.name?.identifier)
+                } else {
+                    assertTrue(directory.transactions.isEmpty())
+                    directory.assertHealthy()
                 }
-                ui.onNodeWithText("Anon-${responsive.publicKey.take(6)}").assertIsDisplayed()
-                ui.waitUntil(32_000) { ui.onNodeWithText(name).isDisplayed() }
-                ui.onNodeWithText("Anon-${silent.publicKey.take(6)}").assertIsDisplayed()
-                assertTrue("The responsive author must be retried alone", setOf(responsive.publicKey) in requestedKeys())
-                assertTrue(directory.transactions.isEmpty())
-                directory.assertHealthy()
-                captureNativeScreen(File(context.cacheDir, "name-directory-recovery-evidence/name-after-batch-timeout.png"))
+                captureNativeScreen(File(context.cacheDir, "name-directory-recovery-evidence/$source-name-after-timeout.png"))
             }
         }
     }
