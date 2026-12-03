@@ -74,9 +74,19 @@ jobs:
                 'token', f.surface_frame_token, 'startNs', f.ts, 'expectedNs', f.expected,
                 'durationMs', max(f.dur, f.ts+f.dur-coalesce(f.expected,f.ts))/1e6,
                 'layer', f.layer_name,
+                'compositorSlices', (SELECT json_group_array(json_object(
+                    'process', span.process, 'thread', span.thread, 'name', span.name,
+                    'startNs', span.ts, 'durationMs', span.dur/1e6))
+                  FROM (SELECT p.name AS process, tr.name AS thread,s.name,s.ts,s.dur
+                    FROM slice s JOIN thread_track tt ON tt.id=s.track_id
+                    JOIN thread tr ON tr.utid=tt.utid JOIN process p ON p.upid=tr.upid
+                    WHERE ((p.name GLOB '*surfaceflinger*') OR
+                           (tr.upid=f.upid AND tr.is_main_thread IS NOT 1 AND tr.name GLOB '*Render*'))
+                      AND s.ts < f.ts+f.dur AND s.ts+s.dur > coalesce(f.expected,f.ts)
+                      AND s.dur>6000000 ORDER BY s.dur DESC LIMIT 25) span),
                 'threadSlices', (SELECT json_group_array(json_object(
-                    'thread', span.thread, 'name', span.name, 'durationMs', span.dur/1e6))
-                  FROM (SELECT tr.name AS thread,s.name,s.dur
+                    'thread', span.thread, 'name', span.name, 'startNs', span.ts, 'durationMs', span.dur/1e6))
+                  FROM (SELECT tr.name AS thread,s.name,s.ts,s.dur
                     FROM slice s JOIN thread_track tt ON tt.id=s.track_id
                     JOIN thread tr ON tr.utid=tt.utid
                     WHERE tr.upid=f.upid AND (tr.is_main_thread=1 OR tr.name='RenderThread')
