@@ -33,6 +33,7 @@
     "guestCores": 3,
     "guestMemoryMiB": 4096,
     "graphicsBackend": "lavapipe",
+    "appRenderPipeline": "Skia (Vulkan)",
     "orientation": "portrait",
     "widthDp": 412,
     "fontScale": 1.0,

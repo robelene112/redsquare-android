@@ -61,21 +61,24 @@ if not adb('get-serialno').decode().strip().startswith('emulator-'):
 evidence.mkdir(parents=True, exist_ok=False)
 scale_contract = json.loads(contract.read_text())
 environment = scale_contract['referenceEnvironment']
-surface_flinger = adb('shell', 'dumpsys', 'SurfaceFlinger').decode()
-(evidence / 'surface-flinger.txt').write_text(surface_flinger)
-gles = re.search(r'^\s*GLES:\s*(.+)$', surface_flinger, re.M)
-if not gles or not re.search(r'\b(?:llvmpipe|lavapipe)\b', gles[1], re.I):
-    raise RuntimeError('The running display does not report Mesa software rendering')
+vulkan_inventory = adb('shell', 'cmd', 'gpu', 'vkjson')
+(evidence / 'vulkan-inventory.json').write_bytes(vulkan_inventory)
+devices = json.loads(vulkan_inventory)['devices']
+if len(devices) != 1 or not re.search(r'\b(?:llvmpipe|lavapipe)\b', devices[0]['properties']['deviceName'], re.I):
+    raise RuntimeError('The emulator must expose exactly one Mesa Vulkan device')
+vulkan = devices[0]['properties']
+adb('shell', 'setprop', 'debug.hwui.renderer', 'skiavk')
 emulator_version = subprocess.run(['emulator', '-version'], capture_output=True, text=True, check=True, timeout=15)
 version_match = re.search(r'Android emulator version (.+)', emulator_version.stdout + emulator_version.stderr)
 if not version_match:
     raise RuntimeError('Unknown hosted Android emulator version')
 runtime = {
-    'backend': environment['graphicsBackend'], 'gles': gles[1].strip(), 'emulatorVersion': version_match[1].strip(),
+    'backend': environment['graphicsBackend'], 'vulkan': {key: vulkan[key] for key in ('deviceName', 'apiVersion', 'driverVersion')},
+    'appRenderPipeline': environment['appRenderPipeline'], 'emulatorVersion': version_match[1].strip(),
     'guestCores': int(adb('shell', 'getconf', '_NPROCESSORS_ONLN').strip()),
     'pageSize': int(adb('shell', 'getconf', 'PAGE_SIZE').strip()),
     'abi': adb('shell', 'getprop', 'ro.product.cpu.abi').decode().strip(),
-    'guestMemoryKiB': int(re.search(rb'^MemTotal:\s+(\d+) kB$', adb('shell', 'cat', '/proc/meminfo'), re.M)[1]),
+    'guestMemoryKiB': int(re.search(rb'^MemTotal:\s+(\d+) kB\r?$', adb('shell', 'cat', '/proc/meminfo'), re.M)[1]),
 }
 if (runtime['guestCores'], runtime['pageSize'], runtime['abi']) != (environment['guestCores'], 4096, 'x86_64'):
     raise RuntimeError('Unexpected reference guest CPU count, ABI or page size')
@@ -144,6 +147,14 @@ with host_dir as temporary, (evidence / 'host.log').open('wb') as host_log:
         adb('shell', 'wm', 'density', '320')
         adb('shell', 'settings', 'put', 'system', 'font_scale', '1.0')
         adb('shell', 'cmd', 'uimode', 'night', 'no')
+        for setting, expected in (('size', '824x1836'), ('density', '320')):
+            observed = adb('shell', 'wm', setting).decode()
+            (evidence / f'device-{setting}.txt').write_text(observed)
+            effective = [line.partition(':')[2].strip() for line in observed.splitlines() if ':' in line]
+            if not effective or effective[-1] != expected:
+                raise RuntimeError(f'The effective display {setting} differs from the frozen workload')
+        if float(adb('shell', 'settings', 'get', 'system', 'font_scale').strip()) != environment['fontScale']:
+            raise RuntimeError('The effective font scale differs from the frozen workload')
         adb('install', str(apk), timeout=100)
         adb('install', str(tests), timeout=100)
         transfer = f'/sdcard/Android/media/{package}/spaces-scale'
@@ -193,6 +204,11 @@ with host_dir as temporary, (evidence / 'host.log').open('wb') as host_log:
         pid = int(adb('shell', 'pidof', package).decode().strip())
         if pid == receipt['pid']:
             raise RuntimeError('The seed process survived the cold launch')
+        graphics = adb('shell', 'dumpsys', 'gfxinfo', package).decode()
+        (evidence / 'app-graphics-pipeline.txt').write_text(graphics)
+        expected = re.escape(environment['appRenderPipeline'])
+        if not re.search(rf'^\s*Pipeline={expected}\s*$', graphics, re.M):
+            raise RuntimeError('The rendered app did not use the contracted Skia Vulkan pipeline')
         (evidence / 'actual-screen.png').write_bytes(adb('exec-out', 'screencap', '-p'))
         summary = {
             'source': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=build, text=True).strip(),

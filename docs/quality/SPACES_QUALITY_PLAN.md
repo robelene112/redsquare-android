@@ -57,7 +57,7 @@ Capture full frame sequences for channel switching, refreshing, restoring embedd
 
 For #147 the owner approved replacing the timing reference on 2026-12-03. The
 new reference uses the standard four-core Ubuntu 24.04 GitHub runner and an
-Android 17 KVM guest with three cores, 4 GiB and Mesa Lavapipe. Keep the 412 dp
+Android 17 KVM guest with three cores, 4 GiB and Skia Vulkan on Mesa Lavapipe. Keep the 412 dp
 viewport and the original dataset, actions, frame deadlines and limits. Use
 `source_ref=record-scale-reference` with the full scale workflow to collect the
 comparison baseline. Bind later candidate timings to that baseline's runtime
