@@ -56,6 +56,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import android.system.Os
@@ -339,12 +340,26 @@ class MainActivity : ComponentActivity() {
             }
             DisposableEffect(spacesAccount, module) {
                 val account = spacesAccount.takeIf { module == AppModule.SPACES }
+                fun changeVisibility(active: Boolean) {
+                    account?.visible(active) {
+                        withContext(Dispatchers.Main.immediate) {
+                            val view = window.decorView
+                            val observer = view.viewTreeObserver.takeIf { view.isHardwareAccelerated && it.isAlive }
+                            if (observer != null) {
+                                val frame = nl.davidengelen.redsquare.ui.FirstContentFrame()
+                                frame.submit(observer)
+                                try { withTimeoutOrNull(1_000) { frame.submitted.await() } }
+                                finally { frame.dispose() }
+                            }
+                        }
+                    }
+                }
                 val observer = LifecycleEventObserver { _, event ->
-                    if (event == Lifecycle.Event.ON_START) account?.visible(true)
-                    if (event == Lifecycle.Event.ON_STOP) account?.visible(false)
+                    if (event == Lifecycle.Event.ON_START) changeVisibility(true)
+                    if (event == Lifecycle.Event.ON_STOP) changeVisibility(false)
                 }
                 lifecycle.addObserver(observer)
-                account?.visible(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+                changeVisibility(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
                 onDispose { lifecycle.removeObserver(observer); account?.detachScreen() }
             }
             DisposableEffect(spacesAccount) { onDispose { spacesAccount?.close() } }
