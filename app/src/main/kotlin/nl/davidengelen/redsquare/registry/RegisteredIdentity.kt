@@ -13,7 +13,7 @@ internal val LocalRegistryAuthority = staticCompositionLocalOf { SaitoRegistry.R
 internal enum class IdentityNameOrigin { GENERATED, REGISTRAR, SELECTED_NODE, DIRECTORY }
 internal data class RegisteredIdentityLabel(val name: String, val saveError: Boolean = false,
     val origin: IdentityNameOrigin = IdentityNameOrigin.REGISTRAR,
-    val cached: Boolean = false, val checkedAt: Long? = null)
+    val cached: Boolean = false, val checkedAt: Long? = null, val browserSnapshot: Boolean = false)
 private val LocalIdentities = staticCompositionLocalOf<RegisteredIdentities?> { null }
 /** The signed ownership cache is current for one day after the selected backend confirmed it. */
 internal const val REGISTERED_NAME_FRESHNESS_MILLIS = 24 * 60 * 60 * 1000L
@@ -188,21 +188,31 @@ private class RegisteredIdentities(
         discoverSelected()
     }
 
+    private fun acceptsDirectoryLabel(saved: DirectoryNameStore.Saved): Boolean {
+        val previous = directoryLabels[saved.key] ?: return true
+        return if (previous.browserSnapshot != saved.browserSnapshot || previous.origin == saved.origin) {
+            shouldReplaceDisplayLabel(saved.browserSnapshot, saved.checkedAt, previous.browserSnapshot,
+                previous.checkedAt ?: 0)
+        } else saved.origin == IdentityNameOrigin.DIRECTORY
+    }
+
     private fun showDirectoryLabel(saved: DirectoryNameStore.Saved, cached: Boolean) {
-        val previous = directoryLabels[saved.key]
-        if (previous?.origin == IdentityNameOrigin.DIRECTORY && saved.origin != IdentityNameOrigin.DIRECTORY) return
+        if (!acceptsDirectoryLabel(saved)) return
         directoryLabels[saved.key] = RegisteredIdentityLabel(saved.name, origin = saved.origin,
-            cached = cached, checkedAt = saved.checkedAt)
+            cached = cached, checkedAt = saved.checkedAt, browserSnapshot = saved.browserSnapshot)
         while (directoryLabels.size > DirectoryNameStore.LIMIT) {
             val discard = directoryLabels.keys.firstOrNull { it !in visible } ?: directoryLabels.keys.first()
             directoryLabels.remove(discard)
         }
     }
 
-    private suspend fun saveDirectoryLabels(names: Map<String, String>, origin: IdentityNameOrigin) {
-        if (names.isEmpty()) return
-        val now = System.currentTimeMillis()
-        val saved = names.map { (key, name) -> DirectoryNameStore.Saved(key, name, origin, now) }
+    private suspend fun receiveDirectoryLabels(names: Map<String, String>, origin: IdentityNameOrigin,
+        checkedAt: Long = System.currentTimeMillis(), browserSnapshot: Boolean = false) = withContext(Dispatchers.Main.immediate) {
+        val saved = names.map { (key, name) -> DirectoryNameStore.Saved(key, name, origin, checkedAt, browserSnapshot) }
+        if (saved.isEmpty()) return@withContext
+        if (origin == IdentityNameOrigin.SELECTED_NODE) saved.forEach {
+            if (!browserSnapshot || acceptsDirectoryLabel(it)) verifyHint(it.key, it.name)
+        }
         try { withContext(Dispatchers.IO) {
             val commitJob = currentCoroutineContext().job
             synchronized(SaitoLocalState.lock) {
@@ -217,28 +227,25 @@ private class RegisteredIdentities(
 
     private suspend fun discoverDirectory() = directoryRetry.discover(directoryInFlight,
         { it in visible && it !in labels }) { keys ->
-        val names = withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO) {
             // A disposable read-only peer identity is separate from the user's account wallet.
             SaitoPeer(SaitoWallet.create(), requireNotNull(directoryEndpoint)).use { peer ->
-                RegistryLookup(peer, registrar).authorHints(keys, directoryBrowserCache) { partial ->
-                    withContext(Dispatchers.Main.immediate) { saveDirectoryLabels(partial, IdentityNameOrigin.DIRECTORY) }
-                }
+                RegistryLookup(peer, registrar).authorHints(keys, directoryBrowserCache,
+                    onBrowser = { receiveDirectoryLabels(it.names, IdentityNameOrigin.DIRECTORY, it.checkedAt, browserSnapshot = true) },
+                    onLive = { receiveDirectoryLabels(it, IdentityNameOrigin.DIRECTORY) })
             }
         }
-        saveDirectoryLabels(names, IdentityNameOrigin.DIRECTORY)
     }
 
     private suspend fun discoverSelected() = selectedRetry.discover(inFlight,
         { it in visible && labels[it]?.saveError != false }) { keys ->
         // Separate leases share the authenticated socket. A failed map can only cancel its own callbacks.
         SaitoPeer(requireNotNull(wallet), endpoint).use { peer ->
-            val hints = withContext(Dispatchers.IO) {
-                RegistryLookup(peer, registrar).authorHints(keys, selectedBrowserCache) { partial ->
-                    withContext(Dispatchers.Main.immediate) { saveDirectoryLabels(partial, IdentityNameOrigin.SELECTED_NODE) }
-                }
+            withContext(Dispatchers.IO) {
+                RegistryLookup(peer, registrar).authorHints(keys, selectedBrowserCache,
+                    onBrowser = { receiveDirectoryLabels(it.names, IdentityNameOrigin.SELECTED_NODE, it.checkedAt, browserSnapshot = true) },
+                    onLive = { receiveDirectoryLabels(it, IdentityNameOrigin.SELECTED_NODE) })
             }
-            hints.forEach { (key, name) -> verifyHint(key, name) }
-            saveDirectoryLabels(hints, IdentityNameOrigin.SELECTED_NODE)
         }
     }
 

@@ -40,8 +40,9 @@ internal class RegistryLookup(private val peer: SaitoPeer, private val registrar
     }
 
     suspend fun authorHints(publicKeys: Collection<String>, cache: RegistryBrowserCache?,
-        onPartialCache: suspend (Map<String, String>) -> Unit = {}): Map<String, String> {
-        if (cache == null) return hints(publicKeys)
+        onBrowser: suspend (RegistryBrowserLabels) -> Unit = {},
+        onLive: suspend (Map<String, String>) -> Unit = {}): Map<String, String> {
+        if (cache == null) return hints(publicKeys).also { onLive(it) }
         require(publicKeys.size in 1..50 && publicKeys.toSet().size == publicKeys.size)
         return coroutineScope {
             val live = async {
@@ -61,26 +62,28 @@ internal class RegistryLookup(private val peer: SaitoPeer, private val registrar
             select {
                 live.onAwait { result ->
                     val names = result.getOrNull()
+                    if (!names.isNullOrEmpty()) onLive(names)
                     if (names?.size == publicKeys.size) {
                         browser.cancel()
                         names
                     } else {
                         val cached = browser.await()
-                        if (result.isFailure && cached.size != publicKeys.size) {
-                            if (cached.isNotEmpty()) onPartialCache(cached)
-                            result.getOrThrow()
-                        }
-                        cached + names.orEmpty()
+                        if (cached.names.isNotEmpty()) onBrowser(cached)
+                        if (result.isFailure && cached.names.size != publicKeys.size) result.getOrThrow()
+                        cached.names + names.orEmpty()
                     }
                 }
                 browser.onAwait { cached ->
-                    if (cached.size == publicKeys.size) {
+                    if (cached.names.isNotEmpty()) onBrowser(cached)
+                    val complete = cached.names.size == publicKeys.size
+                    if (complete && !live.isCompleted) {
                         live.cancel()
-                        cached
+                        cached.names
                     } else {
-                        // Visible named authors can update while an unrelated lookup is still outstanding.
-                        if (cached.isNotEmpty()) onPartialCache(cached)
-                        cached + live.await().getOrThrow()
+                        val result = live.await()
+                        val names = if (complete) result.getOrDefault(emptyMap()) else result.getOrThrow()
+                        if (names.isNotEmpty()) onLive(names)
+                        cached.names + names
                     }
                 }
             }
@@ -97,13 +100,15 @@ internal class RegistryLookup(private val peer: SaitoPeer, private val registrar
     }
 }
 
+internal data class RegistryBrowserLabels(val names: Map<String, String>, val checkedAt: Long)
+
 /** One display-label snapshot per active Registry provider. Only requested names leave this cache. */
 internal class RegistryBrowserCache {
     private val lock = Mutex()
-    private var names: Map<String, String> = emptyMap()
+    private var cached = RegistryBrowserLabels(emptyMap(), 0)
     private var refreshAfter = 0L
 
-    suspend fun labelsFor(publicKeys: Collection<String>, fetch: suspend () -> Map<String, String>): Map<String, String> {
+    suspend fun labelsFor(publicKeys: Collection<String>, fetch: suspend () -> Map<String, String>): RegistryBrowserLabels {
         val snapshot = lock.withLock {
             if (SystemClock.elapsedRealtime() >= refreshAfter) {
                 val latest = try { withTimeoutOrNull(5_000) { fetch() } }
@@ -111,13 +116,14 @@ internal class RegistryBrowserCache {
                     currentCoroutineContext().ensureActive()
                     null
                 }
-                names = latest.orEmpty()
-                refreshAfter = SystemClock.elapsedRealtime() + if (names.isEmpty()) 15_000 else 5 * 60_000
+                cached = RegistryBrowserLabels(latest.orEmpty(), System.currentTimeMillis())
+                refreshAfter = SystemClock.elapsedRealtime() + if (cached.names.isEmpty()) 15_000 else 5 * 60_000
             }
-            names
+            cached
         }
-        return buildMap {
-            publicKeys.forEach { key -> snapshot[key]?.let { put(key, it) } }
+        val requested = buildMap {
+            publicKeys.forEach { key -> snapshot.names[key]?.let { put(key, it) } }
         }
+        return snapshot.copy(names = requested)
     }
 }

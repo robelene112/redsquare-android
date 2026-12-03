@@ -1,5 +1,6 @@
 package nl.davidengelen.redsquare
 
+import android.content.ContextWrapper
 import android.os.SystemClock
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -8,6 +9,7 @@ import androidx.test.uiautomator.UiDevice
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
@@ -15,7 +17,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import nl.davidengelen.redsquare.registry.DirectoryNameStore
+import nl.davidengelen.redsquare.registry.IdentityNameOrigin
 import nl.davidengelen.redsquare.registry.RegistryBrowserCache
+import nl.davidengelen.redsquare.registry.RegistryBrowserLabels
 import nl.davidengelen.redsquare.registry.RegistryLookup
 import nl.davidengelen.redsquare.registry.RegisteredNameStore
 import nl.davidengelen.redsquare.saito.*
@@ -43,14 +48,15 @@ class NameDirectoryRecoveryTest {
         val first = SaitoWallet.create().publicKey
         val second = SaitoWallet.create().publicKey
         val other = SaitoWallet.create().publicKey
+        val snapshots = mutableListOf<RegistryBrowserLabels>()
         val peerFixture = browserCachePeer(first to "CachedAlice@saito", second to "CachedBob@saito", other to "Other@saito")
         peerFixture.start().use { server ->
             SaitoPeer(SaitoWallet.create(), "ws://127.0.0.1:${server.port}/wsopen").use { peer ->
                 val lookup = RegistryLookup(peer, SaitoRegistry.REGISTRAR)
                 val cache = RegistryBrowserCache()
                 withTimeout(6_000) {
-                    val both = async { lookup.authorHints(listOf(first, second), cache) }
-                    val one = async { lookup.authorHints(listOf(first), cache) }
+                    val both = async { lookup.authorHints(listOf(first, second), cache, onBrowser = { snapshots.add(it) }) }
+                    val one = async { lookup.authorHints(listOf(first), cache, onBrowser = { snapshots.add(it) }) }
                     assertEquals(mapOf(first to "CachedAlice@saito", second to "CachedBob@saito"), both.await())
                     assertEquals(mapOf(first to "CachedAlice@saito"), one.await())
                 }
@@ -59,6 +65,9 @@ class NameDirectoryRecoveryTest {
             assertTrue(peerFixture.transactions.isEmpty())
             peerFixture.assertHealthy()
         }
+        assertEquals(2, snapshots.size)
+        assertEquals(1, snapshots.map { it.checkedAt }.distinct().size)
+        assertSnapshotDoesNotReplacePersistedLiveLabel(first, second, snapshots.first { second in it.names })
     }
 
     @Test fun aPartialWebCacheCanPublishWhileAnUnrelatedReverseLookupIsPending() = runBlocking {
@@ -70,7 +79,7 @@ class NameDirectoryRecoveryTest {
                 val partial = CompletableDeferred<Map<String, String>>()
                 val lookup = RegistryLookup(peer, SaitoRegistry.REGISTRAR)
                 val pending = async {
-                    lookup.authorHints(listOf(known, missing), RegistryBrowserCache()) { partial.complete(it) }
+                    lookup.authorHints(listOf(known, missing), RegistryBrowserCache(), onBrowser = { partial.complete(it.names) })
                 }
                 try {
                     assertEquals(mapOf(known to "CachedAlice@saito"), withTimeout(6_000) { partial.await() })
@@ -82,6 +91,27 @@ class NameDirectoryRecoveryTest {
             assertTrue(peerFixture.transactions.isEmpty())
             peerFixture.assertHealthy()
         }
+    }
+
+    private fun assertSnapshotDoesNotReplacePersistedLiveLabel(first: String, second: String, snapshot: RegistryBrowserLabels) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val scratch = Files.createTempDirectory(context.cacheDir.toPath(), "registry-label-order").toFile()
+        val isolated = object : ContextWrapper(context) { override fun getNoBackupFilesDir(): File = scratch }
+        val origin = IdentityNameOrigin.DIRECTORY
+        val owner = SaitoWallet.create().publicKey
+        fun store() = DirectoryNameStore(isolated, owner, SaitoBackend.OWNER, SaitoRegistry.REGISTRAR,
+            SaitoBackend.OFFICIAL.peerUrl, origin)
+        var primary: Throwable? = null
+        try {
+            val live = DirectoryNameStore.Saved(first, "LiveAlice@saito", origin, snapshot.checkedAt - 1)
+            store().save(listOf(live))
+            val fallback = snapshot.names.map { (key, name) ->
+                DirectoryNameStore.Saved(key, name, origin, snapshot.checkedAt, browserSnapshot = true)
+            }
+            store().save(fallback)
+            assertEquals(mapOf(first to live, second to fallback.single { it.key == second }), store().load().associateBy { it.key })
+        } catch (failure: Throwable) { primary = failure; throw failure }
+        finally { cleanupAfterTest(primary, { check(scratch.deleteRecursively()) }) }
     }
 
     private fun browserCachePeer(vararg entries: Pair<String, String>): ControlledFeedPeer {
