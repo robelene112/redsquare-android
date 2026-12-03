@@ -63,7 +63,7 @@ internal class RegistryLookup(private val peer: SaitoPeer, private val registrar
                 live.onAwait { result ->
                     val names = result.getOrNull()
                     if (!names.isNullOrEmpty()) onLive(names)
-                    if (names?.size == publicKeys.size) {
+                    if (names != null && names.size == publicKeys.size) {
                         browser.cancel()
                         names
                     } else {
@@ -75,16 +75,11 @@ internal class RegistryLookup(private val peer: SaitoPeer, private val registrar
                 }
                 browser.onAwait { cached ->
                     if (cached.names.isNotEmpty()) onBrowser(cached)
-                    val complete = cached.names.size == publicKeys.size
-                    if (complete && !live.isCompleted) {
-                        live.cancel()
-                        cached.names
-                    } else {
-                        val result = live.await()
-                        val names = if (complete) result.getOrDefault(emptyMap()) else result.getOrThrow()
-                        if (names.isNotEmpty()) onLive(names)
-                        cached.names + names
-                    }
+                    // A snapshot can fill the viewport immediately. Let the targeted read refresh it.
+                    val result = live.await()
+                    val names = if (cached.names.size == publicKeys.size) result.getOrDefault(emptyMap()) else result.getOrThrow()
+                    if (names.isNotEmpty()) onLive(names)
+                    cached.names + names
                 }
             }
         }
