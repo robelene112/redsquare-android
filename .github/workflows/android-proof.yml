@@ -70,6 +70,20 @@ jobs:
                 'retainedAppProfileCount', (SELECT count(DISTINCT ts) FROM heap_profile_allocation WHERE upid = p.upid)))
               FROM stats s LEFT JOIN process p ON p.upid = s.idx
               WHERE s.name = 'heapprofd_malformed_packet' AND s.value > 0)
+            , 'longestAppFrames', (SELECT json_group_array(json_object(
+                'token', f.surface_frame_token, 'startNs', f.ts, 'expectedNs', f.expected,
+                'durationMs', max(f.dur, f.ts+f.dur-coalesce(f.expected,f.ts))/1e6,
+                'layer', f.layer_name,
+                'threadSlices', (SELECT json_group_array(json_object(
+                    'thread', span.thread, 'name', span.name, 'durationMs', span.dur/1e6))
+                  FROM (SELECT tr.name AS thread,s.name,s.dur
+                    FROM slice s JOIN thread_track tt ON tt.id=s.track_id
+                    JOIN thread tr ON tr.utid=tt.utid
+                    WHERE tr.upid=f.upid AND (tr.is_main_thread=1 OR tr.name='RenderThread')
+                      AND s.ts < f.ts+f.dur AND s.ts+s.dur > coalesce(f.expected,f.ts)
+                      AND s.dur>6000000 ORDER BY s.dur DESC LIMIT 20) span)))
+              FROM (SELECT * FROM frames
+                 ORDER BY max(dur,ts+dur-coalesce(expected,ts)) DESC LIMIT 5) f)
           '''
           query.write_text(original.replace(last, extra + last))
           PYTHON
@@ -88,6 +102,8 @@ jobs:
               row, = csv.DictReader(report)
           native = json.loads(bytes.fromhex(row['result']))
           malformed = native.pop('heapMalformedProcesses')
+          longest = native.pop('longestAppFrames')
+          Path('replay/longest-app-frames.json').write_text(json.dumps(longest, indent=2) + '\n')
           Path('replay/malformed-heap-context.json').write_text(json.dumps(malformed, indent=2) + '\n')
           print('Malformed heap sample attribution:', json.dumps(malformed))
           assert native == timing['nativeTrace']
