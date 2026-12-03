@@ -67,7 +67,15 @@ fi
 graphics_args=(-gpu swiftshader_indirect -feature -Vulkan)
 if [[ "${SPACES_SCALE_SMOKE:-false}" == true || "${SPACES_SCALE_FULL:-false}" == true ]]; then
     . /etc/os-release
-    [[ "$TEST_DEVICE_API" == 37.0 && "$acceleration" == on && "$VERSION_ID" == 24.04 && "$host_cores" == 4 ]] || {
+    # Compare the host separately using paired diagnostics. Full measurement
+    # and reference recording still require the frozen Ubuntu 24.04 host.
+    host_allowed=false
+    if [[ "$VERSION_ID" == 24.04 ]] ||
+        [[ "$VERSION_ID" == 22.04 && "${SPACES_SCALE_SMOKE:-false}" == true &&
+           "${SPACES_SCALE_FULL:-false}" == false && "${SPACES_SCALE_COMPARE:-}" == paired:* ]]; then
+        host_allowed=true
+    fi
+    [[ "$TEST_DEVICE_API" == 37.0 && "$acceleration" == on && "$host_cores" == 4 && "$host_allowed" == true ]] || {
         echo 'Spaces timing requires the four-core Ubuntu 24.04 KVM reference' >&2; exit 2;
     }
     test_cores=3
