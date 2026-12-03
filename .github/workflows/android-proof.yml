@@ -55,6 +55,24 @@ jobs:
           curl --fail --location --retry 3 https://github.com/google/perfetto/releases/download/v59.1/linux-amd64.zip -o "$TOOL_DIR/perfetto.zip"
           printf '%s  %s\n' '7deb8c2572c6ae7ec80cd719d388041079827b0c44a1659694d5d88faa4f501e' "$TOOL_DIR/perfetto.zip" | sha256sum -c
           unzip -q "$TOOL_DIR/perfetto.zip" -d "$TOOL_DIR"
+          python3 - "$PROOF_DIR" <<'PYTHON'
+          from pathlib import Path
+          import sys
+          query = Path(sys.argv[1]) / 'perfetto-validation.sql'
+          original = query.read_text()
+          last = ') AS BLOB)) AS result'
+          assert original.count(last) == 1
+          extra = '''
+            , 'heapMalformedProcesses', (SELECT json_group_array(json_object(
+                'upid', s.idx, 'pid', p.pid, 'name', p.name, 'isMeasuredApp', p.upid IN app,
+                'discardedSamples', s.value,
+                'retainedAppAllocationRows', (SELECT count(*) FROM heap_profile_allocation WHERE upid = p.upid),
+                'retainedAppProfileCount', (SELECT count(DISTINCT ts) FROM heap_profile_allocation WHERE upid = p.upid)))
+              FROM stats s LEFT JOIN process p ON p.upid = s.idx
+              WHERE s.name = 'heapprofd_malformed_packet' AND s.value > 0)
+          '''
+          query.write_text(original.replace(last, extra + last))
+          PYTHON
           TRACE_PROCESSOR="$(find "$TOOL_DIR" -type f -name trace_processor_shell -print -quit)"
           test -n "$TRACE_PROCESSOR"
           chmod u+x "$TRACE_PROCESSOR"
@@ -69,6 +87,9 @@ jobs:
           with Path('replay/replayed.csv').open() as report:
               row, = csv.DictReader(report)
           native = json.loads(bytes.fromhex(row['result']))
+          malformed = native.pop('heapMalformedProcesses')
+          Path('replay/malformed-heap-context.json').write_text(json.dumps(malformed, indent=2) + '\n')
+          print('Malformed heap sample attribution:', json.dumps(malformed))
           assert native == timing['nativeTrace']
           print(json.dumps({key: value for key, value in native.items() if key != 'stageCoverage'}, indent=2))
           Path('replay/replayed.json').write_text(json.dumps(native, indent=2) + '\n')
