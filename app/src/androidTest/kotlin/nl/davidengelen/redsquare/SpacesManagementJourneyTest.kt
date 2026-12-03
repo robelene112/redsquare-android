@@ -2117,6 +2117,7 @@ class SpacesManagementJourneyTest {
             ui.waitForIdle()
         }
         message.assertIsDisplayed()
+        assertTrue("The earlier message becomes visible within 15 seconds", SystemClock.elapsedRealtime() <= deadline)
     }
 
     private fun closeKeyboard() { ui.waitForIdle(); androidx.test.espresso.Espresso.closeSoftKeyboard() }
