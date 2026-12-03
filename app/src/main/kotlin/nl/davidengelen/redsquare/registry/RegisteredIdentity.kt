@@ -297,22 +297,23 @@ private class VisibleNameRetry(private val scope: CoroutineScope, private val ne
     suspend fun discover(inFlight: MutableSet<String>, shouldRead: (String) -> Boolean,
         fetch: suspend (List<String>) -> Unit) = coroutineScope {
         suspend fun read(keys: List<String>) {
-            val visibleKeys = keys.filter(shouldRead)
+            val (visibleKeys, dropped) = keys.partition(shouldRead)
+            dropped.forEach { inFlight.remove(it) }
+            if (visibleKeys.isEmpty()) return
             var successful = false
-            var timedOut = false
+            var isolateBatch = false
             try {
-                if (visibleKeys.isNotEmpty()) {
-                    fetch(visibleKeys)
-                    successful = true
-                }
+                fetch(visibleKeys)
+                successful = true
             } catch (_: TimeoutCancellationException) {
                 currentCoroutineContext().ensureActive()
-                timedOut = true
+                isolateBatch = true
             } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: SaitoNameDirectory.BatchError) { isolateBatch = true }
             catch (_: Exception) { /* An unavailable peer never changes author identity or ownership. */ }
             finally {
-                keys.forEach { inFlight.remove(it) }
-                afterRead(visibleKeys, successful, timedOut)
+                visibleKeys.forEach { inFlight.remove(it) }
+                afterRead(visibleKeys, successful, isolateBatch)
             }
         }
         // Bound fallback requests without delaying fresh authors behind missing callbacks.
@@ -325,11 +326,11 @@ private class VisibleNameRetry(private val scope: CoroutineScope, private val ne
         }
     }
 
-    private fun afterRead(keys: Collection<String>, successful: Boolean, timedOut: Boolean) {
+    private fun afterRead(keys: Collection<String>, successful: Boolean, isolateBatch: Boolean) {
         keys.forEach { key ->
             if (!needed(key) || !scope.isActive) { release(key); return@forEach }
             jobs.remove(key)?.cancel()
-            if (timedOut && keys.size > 1) singletonRetryKeys.add(key)
+            if (isolateBatch && keys.size > 1) singletonRetryKeys.add(key)
             if (successful) singletonRetryKeys.remove(key)
             val pause = if (successful) { failures.remove(key); 5 * 60_000L }
                 else {
