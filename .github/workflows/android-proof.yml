@@ -12,10 +12,6 @@ on:
         description: Isolated profileable Spaces scale calibration using a small signed fixture
         type: boolean
         default: false
-      spaces_record_scale_reference:
-        description: Record the full same-environment comparison baseline for Spaces
-        type: boolean
-        default: false
       spaces_catch_up:
         description: Focused Spaces search, activity, Android notification and cold link journey
         type: boolean
@@ -63,7 +59,7 @@ on:
         options: [ubuntu-24.04, ubuntu-22.04]
         default: ubuntu-24.04
       source_ref:
-        description: Exact source override, or paired:<commit> / paired:self for Spaces diagnostics
+        description: Exact source override, paired:<commit> / paired:self for diagnostics, or record-scale-reference
         type: string
         default: ''
       scope:
@@ -130,7 +126,7 @@ jobs:
     env:
       SPACES_SCALE_FULL: ${{ inputs.spaces_scale_full && 'true' || 'false' }}
       SPACES_SCALE_SMOKE: ${{ inputs.spaces_scale_smoke && 'true' || 'false' }}
-      SPACES_RECORD_SCALE_REFERENCE: ${{ inputs.spaces_record_scale_reference && 'true' || 'false' }}
+      SPACES_RECORD_SCALE_REFERENCE: ${{ inputs.source_ref == 'record-scale-reference' && 'true' || 'false' }}
       SPACES_SCALE_COMPARE: ${{ startsWith(inputs.source_ref, 'paired:') && inputs.source_ref || '' }}
       SPACES_CATCH_UP: ${{ inputs.spaces_catch_up && 'true' || 'false' }}
       SPACES_ROOMS: ${{ inputs.spaces_rooms && 'true' || 'false' }}
@@ -198,7 +194,7 @@ jobs:
           esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ startsWith(inputs.source_ref, 'paired:') && github.sha || inputs.source_ref || github.sha }}
+          ref: ${{ (startsWith(inputs.source_ref, 'paired:') || inputs.source_ref == 'record-scale-reference') && github.sha || inputs.source_ref || github.sha }}
           persist-credentials: false
           # Retained native evidence is not a build or test input.
           sparse-checkout-cone-mode: false
