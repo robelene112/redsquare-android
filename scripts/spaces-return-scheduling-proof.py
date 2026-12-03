@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,7 +12,7 @@ from zipfile import ZipFile
 work=Path(sys.argv[1])
 run=sys.argv[2]
 receipt=json.loads((work / f'{run}-pair-witness.json').read_text())
-engine=work / 'perfetto-v59.1/trace_processor_shell'
+engine=Path(os.environ['TRACE_PROCESSOR'])
 with ZipFile(work / f'{run}-scheduler-pair.zip') as archive:
     report={}
     for label,arm in receipt['arms'].items():

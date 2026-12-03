@@ -41,7 +41,10 @@ jobs:
           curl --fail --location --retry 3 https://github.com/google/perfetto/releases/download/v59.1/linux-amd64.zip -o "$PROOF_DIR/perfetto.zip"
           printf '%s  %s\n' 7deb8c2572c6ae7ec80cd719d388041079827b0c44a1659694d5d88faa4f501e "$PROOF_DIR/perfetto.zip" | sha256sum -c
           unzip -q "$PROOF_DIR/perfetto.zip" -d "$PROOF_DIR"
-          chmod u+x "$PROOF_DIR/perfetto-v59.1/trace_processor_shell"
+          TRACE_PROCESSOR="$(find "$PROOF_DIR" -type f -name trace_processor_shell -print -quit)"
+          test -n "$TRACE_PROCESSOR"
+          chmod u+x "$TRACE_PROCESSOR"
+          export TRACE_PROCESSOR
           python3 - "$PROOF_DIR" "$SOURCE_RUN" <<'PYTHON'
           import json
           from pathlib import Path
