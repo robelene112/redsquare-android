@@ -323,7 +323,16 @@ def diagnose_scroll(adb, evidence, package, open_fixture, return_to_fixture, thr
     cold_frames = []
     returns = []
     trace_write_period_ms = 5_000
-    config = FRAME_TIMELINE_TRACE + f'duration_ms: 360000\nwrite_into_file: true\nfile_write_period_ms: {trace_write_period_ms}\n'
+    # Scheduling and WindowManager slices are needed for attribution on this
+    # short diagnostic. Keep this extra tracing out of the frozen acceptance run.
+    config = FRAME_TIMELINE_TRACE.replace('  atrace_categories: "gfx"', '''
+  compact_sched { enabled: true }
+  ftrace_events: "sched/sched_switch"
+  ftrace_events: "sched/sched_waking"
+  ftrace_events: "sched/sched_wakeup_new"
+  atrace_categories: "wm"
+  atrace_categories: "gfx"''')
+    config += f'duration_ms: 360000\nwrite_into_file: true\nfile_write_period_ms: {trace_write_period_ms}\n'
     with capture_trace(adb, evidence, config):
         for trial in range(1, 4):
             name = f'cold-{trial}'
