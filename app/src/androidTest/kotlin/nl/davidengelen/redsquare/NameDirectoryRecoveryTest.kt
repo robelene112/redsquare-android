@@ -10,6 +10,13 @@ import com.google.gson.JsonParser
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import nl.davidengelen.redsquare.registry.RegistryBrowserCache
+import nl.davidengelen.redsquare.registry.RegistryLookup
 import nl.davidengelen.redsquare.registry.RegisteredNameStore
 import nl.davidengelen.redsquare.saito.*
 import org.junit.Assert.*
@@ -30,6 +37,63 @@ class NameDirectoryRecoveryTest {
 
     @Test fun aRejectedBatchCanRecoverAnUnaffectedDirectoryName() = withAuthorViewport {
         recoverBatch(selectedNode = false, rejectBatch = true)
+    }
+
+    @Test fun webRegistryCacheResolvesAuthorsWithoutAReverseLookupReply() = runBlocking {
+        val first = SaitoWallet.create().publicKey
+        val second = SaitoWallet.create().publicKey
+        val other = SaitoWallet.create().publicKey
+        val peerFixture = browserCachePeer(first to "CachedAlice@saito", second to "CachedBob@saito", other to "Other@saito")
+        peerFixture.start().use { server ->
+            SaitoPeer(SaitoWallet.create(), "ws://127.0.0.1:${server.port}/wsopen").use { peer ->
+                val lookup = RegistryLookup(peer, SaitoRegistry.REGISTRAR)
+                val cache = RegistryBrowserCache()
+                withTimeout(6_000) {
+                    val both = async { lookup.authorHints(listOf(first, second), cache) }
+                    val one = async { lookup.authorHints(listOf(first), cache) }
+                    assertEquals(mapOf(first to "CachedAlice@saito", second to "CachedBob@saito"), both.await())
+                    assertEquals(mapOf(first to "CachedAlice@saito"), one.await())
+                }
+            }
+            assertEquals(1, peerFixture.registryQueries.count { it.get("request").asString == "cached keys" })
+            assertTrue(peerFixture.transactions.isEmpty())
+            peerFixture.assertHealthy()
+        }
+    }
+
+    @Test fun aPartialWebCacheCanPublishWhileAnUnrelatedReverseLookupIsPending() = runBlocking {
+        val known = SaitoWallet.create().publicKey
+        val missing = SaitoWallet.create().publicKey
+        val peerFixture = browserCachePeer(known to "CachedAlice@saito")
+        peerFixture.start().use { server ->
+            SaitoPeer(SaitoWallet.create(), "ws://127.0.0.1:${server.port}/wsopen").use { peer ->
+                val partial = CompletableDeferred<Map<String, String>>()
+                val lookup = RegistryLookup(peer, SaitoRegistry.REGISTRAR)
+                val pending = async {
+                    lookup.authorHints(listOf(known, missing), RegistryBrowserCache()) { partial.complete(it) }
+                }
+                try {
+                    assertEquals(mapOf(known to "CachedAlice@saito"), withTimeout(6_000) { partial.await() })
+                    assertFalse(pending.isCompleted)
+                } finally {
+                    pending.cancelAndJoin()
+                }
+            }
+            assertTrue(peerFixture.transactions.isEmpty())
+            peerFixture.assertHealthy()
+        }
+    }
+
+    private fun browserCachePeer(vararg entries: Pair<String, String>): ControlledFeedPeer {
+        return ControlledFeedPeer("[]", registryResponse = { request ->
+            assertEquals("cached keys", request.get("request").asString)
+            JsonObject().apply {
+                addProperty("err", "no response")
+                entries.forEach { (key, name) -> addProperty(key, name) }
+            }.toString()
+        }, archiveResponse = { error("A name directory must never receive content requests") }).apply {
+            withholdRegistryReply = { it.get("request").asString == "registry query" }
+        }
     }
 
     private fun withAuthorViewport(block: () -> Unit) {

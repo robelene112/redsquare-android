@@ -88,6 +88,10 @@ private class RegisteredIdentities(
     private val visible = mutableMapOf<String, Int>()
     private val directoryRetry = VisibleNameRetry(scope, { it in visible && it !in labels }, ::requestDirectory)
     private val selectedRetry = VisibleNameRetry(scope, { it in visible && it !in labels }, ::request)
+    private val selectedBrowserCache = if (endpoint == SaitoBackend.OFFICIAL.peerUrl) RegistryBrowserCache() else null
+    private val directoryBrowserCache = if (directoryEndpoint == SaitoBackend.OFFICIAL.peerUrl) {
+        selectedBrowserCache ?: RegistryBrowserCache()
+    } else null
     private val displayStores = buildMap {
         wallet?.publicKey?.let { owner ->
             put(IdentityNameOrigin.SELECTED_NODE, DirectoryNameStore(context, owner, backend, registrar,
@@ -216,7 +220,9 @@ private class RegisteredIdentities(
         val names = withContext(Dispatchers.IO) {
             // A disposable read-only peer identity is separate from the user's account wallet.
             SaitoPeer(SaitoWallet.create(), requireNotNull(directoryEndpoint)).use { peer ->
-                RegistryLookup(peer, registrar).hints(keys)
+                RegistryLookup(peer, registrar).authorHints(keys, directoryBrowserCache) { partial ->
+                    withContext(Dispatchers.Main.immediate) { saveDirectoryLabels(partial, IdentityNameOrigin.DIRECTORY) }
+                }
             }
         }
         saveDirectoryLabels(names, IdentityNameOrigin.DIRECTORY)
@@ -226,7 +232,11 @@ private class RegisteredIdentities(
         { it in visible && labels[it]?.saveError != false }) { keys ->
         // Separate leases share the authenticated socket. A failed map can only cancel its own callbacks.
         SaitoPeer(requireNotNull(wallet), endpoint).use { peer ->
-            val hints = withContext(Dispatchers.IO) { RegistryLookup(peer, registrar).hints(keys) }
+            val hints = withContext(Dispatchers.IO) {
+                RegistryLookup(peer, registrar).authorHints(keys, selectedBrowserCache) { partial ->
+                    withContext(Dispatchers.Main.immediate) { saveDirectoryLabels(partial, IdentityNameOrigin.SELECTED_NODE) }
+                }
+            }
             hints.forEach { (key, name) -> verifyHint(key, name) }
             saveDirectoryLabels(hints, IdentityNameOrigin.SELECTED_NODE)
         }

@@ -545,8 +545,13 @@ internal class ControlledFeedPeer(@Volatile var rows: String,
                                 frame.copyOfRange(1, 5) + response.toByteArray()).toByteString())
                             return
                         }
-                        if (body.get("request").asString == "registry query") {
+                        if (body.get("request").asString == "registry query" ||
+                            (body.get("request").asString == "registry" && criteria.get("request").asString == "cached keys")) {
                             when (criteria.get("request").asString) {
+                                "cached keys" -> {
+                                    require(body.get("request").asString == "registry")
+                                    require(criteria.keySet() == setOf("request"))
+                                }
                                 "registry namecheck" -> require(criteria.get("identifier").asString.matches(Regex("[A-Za-z0-9]{1,45}@saito")))
                                 "registry query" -> {
                                     val keys = criteria.getAsJsonArray("keys")

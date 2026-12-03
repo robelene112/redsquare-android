@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import nl.davidengelen.redsquare.registry.RegistryBrowserCache
 import nl.davidengelen.redsquare.registry.RegistryLookup
 import nl.davidengelen.redsquare.saito.*
 import org.junit.Assert.*
@@ -38,7 +39,8 @@ class NameDirectoryPublicReadTest {
                         SaitoPeer(SaitoWallet.create(), backend.peerUrl).use { peer ->
                             peer.authenticate()
                             stage = "await Registry query callback"
-                            RegistryLookup(peer, SaitoRegistry.REGISTRAR).hints(expected.keys)
+                            val cache = if (backend == SaitoBackend.OFFICIAL) RegistryBrowserCache() else null
+                            RegistryLookup(peer, SaitoRegistry.REGISTRAR).authorHints(expected.keys, cache)
                         }
                     }
                 }
