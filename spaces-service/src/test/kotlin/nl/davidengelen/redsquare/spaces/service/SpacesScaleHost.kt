@@ -28,8 +28,8 @@ object SpacesScaleHost {
     private data class Arrival(val id: String, val readRequest: String? = null)
 
     @JvmStatic fun main(args: Array<String>) = runBlocking<Unit> {
-        require(args.size == 1)
-        val root = Path.of(args.single())
+        require(args.size == 1 || args.size == 2 && args[1] == "--diagnostic")
+        val root = Path.of(args.first())
         val manifest = JsonParser.parseString(Files.readString(root.resolve("fixture.json"))).asJsonObject
         val ready = root.resolve("host-ready.json")
         check(!Files.exists(ready))
@@ -56,7 +56,7 @@ object SpacesScaleHost {
                 actor.flush(unrelatedSpace)
                 actor.refresh(unrelatedSpace, unrelatedChannel)
                 check(actor.community(unrelatedSpace, unrelatedChannel).canSend)
-                val hotRoot = if (manifest.get("qualifiesForTimedRuns").asBoolean) {
+                val hotRoot = if (args.size == 2 || manifest.get("qualifiesForTimedRuns").asBoolean) {
                     actor.openPublic(expectedHotSpace)
                     actor.joinPublic(expectedHotSpace)
                     actor.flush(expectedHotSpace)

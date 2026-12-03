@@ -322,7 +322,6 @@ def diagnose_scroll(adb, evidence, package, open_fixture, return_to_fixture, thr
     cold_pids = []
     cold_frames = []
     returns = []
-    previous_idle = 0
     config = FRAME_TIMELINE_TRACE + 'duration_ms: 360000\nwrite_into_file: true\nfile_write_period_ms: 5000\n'
     with capture_trace(adb, evidence, config):
         for trial in range(1, 4):
@@ -363,11 +362,13 @@ def diagnose_scroll(adb, evidence, package, open_fixture, return_to_fixture, thr
         for trial in range(1, 13):
             name = f'foreground-{trial:02}'
             hot = trial % 2 == 1
+            seconds, hundredths = shell('cat', '/proc/uptime').split()[0].split('.')
+            background_after = int(seconds) * 10**9 + int(hundredths.ljust(9, '0'))
             shell('input', 'keyevent', 'KEYCODE_HOME')
             deadline = time.monotonic() + 12
             while True:
                 log = adb('logcat', '-d', '-s', f'{TAG}:I', '*:S', timeout=15).decode()
-                idle = [int(value) for value in re.findall(r'\bidle (\d+) ', log) if int(value) > previous_idle]
+                idle = [int(value) for value in re.findall(r'\bidle (\d+) ', log) if int(value) > background_after]
                 if idle:
                     previous_idle = idle[-1]
                     break

@@ -127,7 +127,10 @@ with host_dir as temporary, (evidence / 'host.log').open('wb') as host_log:
     fixture = Path(temporary) / 'fixture' if temporary else seed
     if temporary:
         shutil.copytree(seed, fixture)
-    host = subprocess.Popen(java + [prefix + 'SpacesScaleHost', str(fixture)], stdout=host_log, stderr=subprocess.STDOUT)
+    host_command = java + [prefix + 'SpacesScaleHost', str(fixture)]
+    if options.diagnostic:
+        host_command.append('--diagnostic')
+    host = subprocess.Popen(host_command, stdout=host_log, stderr=subprocess.STDOUT)
     local_port = None
     stopping = None
     try:
