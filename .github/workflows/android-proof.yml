@@ -12,6 +12,10 @@ on:
         description: Isolated profileable Spaces scale calibration using a small signed fixture
         type: boolean
         default: false
+      spaces_record_scale_reference:
+        description: Record the full same-environment comparison baseline for Spaces
+        type: boolean
+        default: false
       spaces_catch_up:
         description: Focused Spaces search, activity, Android notification and cold link journey
         type: boolean
@@ -126,6 +130,7 @@ jobs:
     env:
       SPACES_SCALE_FULL: ${{ inputs.spaces_scale_full && 'true' || 'false' }}
       SPACES_SCALE_SMOKE: ${{ inputs.spaces_scale_smoke && 'true' || 'false' }}
+      SPACES_RECORD_SCALE_REFERENCE: ${{ inputs.spaces_record_scale_reference && 'true' || 'false' }}
       SPACES_SCALE_COMPARE: ${{ startsWith(inputs.source_ref, 'paired:') && inputs.source_ref || '' }}
       SPACES_CATCH_UP: ${{ inputs.spaces_catch_up && 'true' || 'false' }}
       SPACES_ROOMS: ${{ inputs.spaces_rooms && 'true' || 'false' }}
@@ -333,11 +338,35 @@ jobs:
           echo 'SDK preparation: report Java and emulator'
           java -version
           "$ANDROID_HOME/emulator/emulator" -version
+      - name: Use the approved Maven Central mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat >"$HOME/.gradle/init.d/redsquare-maven-central.init.gradle" <<'GRADLE'
+          def redirectCentral = { repositories ->
+              repositories.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).all { repository ->
+                  if (repository.url?.host == 'repo.maven.apache.org') {
+                      repository.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+                  }
+              }
+          }
+          settingsEvaluated { settings ->
+              redirectCentral(settings.pluginManagement.repositories)
+              redirectCentral(settings.dependencyResolutionManagement.repositories)
+          }
+          gradle.beforeProject { project ->
+              redirectCentral(project.buildscript.repositories)
+              redirectCentral(project.repositories)
+          }
+          GRADLE
+          printf '%s\n' 'https://maven-central.storage-download.googleapis.com/maven2/' > .scratch/proof-maven-central.txt
       - name: Build and verify native sources
         id: build
         env:
           VERIFICATION_SCOPE: ${{ inputs.scope || 'source' }}
         run: |
+          if [[ "$SPACES_RECORD_SCALE_REFERENCE" == true ]]; then
+            [[ "$SPACES_SCALE_FULL" == true && "$VERIFICATION_SCOPE" == spaces-journey-android17 ]]
+          fi
           SPACE_SERVICE_CHECKS=()
           if [[ -f spaces-service/build.gradle.kts ]]; then
             SPACE_SERVICE_CHECKS=(:spaces-service:test)

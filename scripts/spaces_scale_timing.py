@@ -820,23 +820,31 @@ file_write_period_ms: 5000
         'observedWarmBudgetMissShare': result['warmBudgetMissShare'],
         'maximumTraceFrameMs': summary['maximumFrameMs'],
     }
-    changes = {name: (value / reference['metrics'][name] - 1) * 100 for name, value in comparable.items()}
-    result['referenceComparison'] = {
-        'run': reference['run'], 'source': reference['source'], 'timingSha256': reference['timingSha256'],
-        'warmFramestatsSha256': reference['warmFramestatsSha256'],
-        'percentChange': changes,
-        'investigate': [name for name, delta in changes.items() if delta > thresholds['baselineRegressionPercentInvestigateAbove']],
-    }
+    result['comparisonMetrics'] = comparable
+    result['referenceComparison'] = None
+    if reference is not None:
+        changes = {name: (value / reference['metrics'][name] - 1) * 100 if reference['metrics'][name]
+                   else None for name, value in comparable.items()}
+        result['referenceComparison'] = {
+            'run': reference['run'], 'source': reference['source'], 'timingSha256': reference['timingSha256'],
+            'warmFramestatsSha256': reference['warmFramestatsSha256'],
+            'percentChange': changes,
+            'investigate': [name for name, delta in changes.items()
+                            if (delta is None and comparable[name] > 0) or
+                            (delta is not None and delta > thresholds['baselineRegressionPercentInvestigateAbove'])],
+        }
     lost_profile = any(item['name'] in {'heapprofd_buffer_overran', 'heapprofd_client_error', 'traced_buf_chunks_overwritten'}
                        for item in summary['diagnostics'])
     trace_coverage = all(row['traceCount'] > 0 and row['knownTokens'] > 0 and row['knownTokens'] == row['matchedTokens']
                          for row in summary['stageCoverage'] if row['frameworkCount'] > 0)
     anchor_coverage = complete_anchor_coverage(summary, len(anchor_windows))
     lost_frames = any(item['name'].startswith('ftrace_') and 'overrun' in item['name'] for item in summary['diagnostics'])
-    result['thresholdsPassed'] = result['sampleThresholdsPassed'] and summary['completedFrames'] > 0 and (
-        summary['maximumFrameMs'] < thresholds['noFrameAtOrAboveMs'] and summary['lastFrameNs'] >= running[-1][0] and
+    result['evidenceComplete'] = summary['completedFrames'] > 0 and (
+        summary['lastFrameNs'] >= running[-1][0] and
         summary['allocationProfiles'] >= 2 and not lost_profile and trace_coverage and anchor_coverage and not lost_frames and
         not summary['unmatchedExpectedOutsideFramework'])
+    result['thresholdsPassed'] = result['sampleThresholdsPassed'] and result['evidenceComplete'] and (
+        summary['maximumFrameMs'] < thresholds['noFrameAtOrAboveMs'])
     (evidence / 'timing.json').write_text(json.dumps(result, indent=2) + '\n')
     if not result['thresholdsPassed']:
         raise RuntimeError('The native evidence is incomplete or exceeds the frozen thresholds')

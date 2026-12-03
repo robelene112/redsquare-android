@@ -55,6 +55,14 @@ Capture full frame sequences for channel switching, refreshing, restoring embedd
 
 ## Performance and scale contract
 
+For #147 the owner approved replacing the timing reference on 2026-12-03. The
+new reference uses the standard four-core Ubuntu 24.04 GitHub runner and an
+Android 17 KVM guest with three cores, 4 GiB and Mesa Lavapipe. Keep the 412 dp
+viewport and the original dataset, actions, frame deadlines and limits. Use
+`spaces_record_scale_reference` with the full scale workflow to collect the
+comparison baseline. Bind later candidate timings to that baseline's runtime
+and raw hashes. Earlier SwiftShader results retain their original contract.
+
 Freeze the fixture volume, device/image/build mode, operation script and thresholds before measuring. The large deterministic dataset has 100 Spaces, 1,000 channels, 100,000 messages across channels, a 10,000-message hot channel, 1,000 file entries and a bounded mixed-media viewport. Measure both cold load and warm cache. Only visible pages are rendered/decoded; history volume must not imply full main-thread scans. Repeat five measured scroll/react/switch runs after one explicit warm-up; retain every run. Investigate traces rather than rerunning until lucky.
 
 Initial acceptance targets on the declared reference environment: local tap feedback p95 <=100ms; no frame >=700ms; <=5percent frames missing the device frame budget during the scripted warm scroll; no reading-anchor jump from unrelated arrivals. Declare actual refresh rate and frame budget, collect p50/p95/p99 and allocation/heap trends, and investigate regression >10percent against the same-environment baseline. A short memory sample is not a leak proof: include 100 switch/open/close cycles, verify subscriptions/jobs return to their known idle bound, and compare retained heap trends after settling. If the reference environment cannot sustain the targets, resolve the cause or explicitly agree a changed contract before release, never edit the threshold after a failed run to manufacture acceptance. Emulator timing is diagnostic; a physical midrange/OEM measurement remains a distinct release qualification.

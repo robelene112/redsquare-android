@@ -64,6 +64,16 @@ if [[ "$acceleration" == on ]]; then
     test_memory=2048
     test_cores=2
 fi
+graphics_args=(-gpu swiftshader_indirect -feature -Vulkan)
+if [[ "${SPACES_SCALE_SMOKE:-false}" == true || "${SPACES_SCALE_FULL:-false}" == true ]]; then
+    . /etc/os-release
+    [[ "$TEST_DEVICE_API" == 37.0 && "$acceleration" == on && "$VERSION_ID" == 24.04 && "$host_cores" == 4 ]] || {
+        echo 'Spaces timing requires the four-core Ubuntu 24.04 KVM reference' >&2; exit 2;
+    }
+    test_cores=3
+    test_memory=4096
+    graphics_args=(-gpu lavapipe)
+fi
 printf 'host_cores=%s\nguest_cores=%s\nguest_memory_mb=%s\nacceleration=%s\n' \
     "$host_cores" "$test_cores" "$test_memory" "$acceleration" > "$evidence/emulator-capacity.txt"
 camera_args=()
@@ -73,7 +83,7 @@ if [[ "${TEST_SCOPE:-full}" == full || "${TEST_SCOPE:-full}" == talk* ]]; then
     printf '%s\n' "${camera_args[*]}" > "$evidence/emulator-cameras.txt"
 fi
 emulator -avd redsquare-proof "${camera_args[@]}" -accel "$acceleration" -no-window -no-audio -no-snapshot \
-    -no-boot-anim -gpu swiftshader_indirect -feature -Vulkan -cores "$test_cores" -memory "$test_memory" \
+    -no-boot-anim "${graphics_args[@]}" -cores "$test_cores" -memory "$test_memory" \
     > "$emulator_log" 2>&1 &
 emulator_pid=$!
 trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
@@ -135,7 +145,11 @@ fi
 if [[ "${SPACES_SCALE_SMOKE:-false}" == true || "${SPACES_SCALE_FULL:-false}" == true ]]; then
     [[ "$TEST_DEVICE_API" == 37.0 && "$acceleration" == on ]] || { echo 'Scale calibration requires the owned Android 17 KVM device' >&2; exit 2; }
     if [[ "${SPACES_SCALE_FULL:-false}" == true ]]; then
-        python3 "$repo_dir/scripts/spaces-scale-check" "$evidence/spaces-scale" "$artifact" --full
+        scale_args=(--full)
+        if [[ "${SPACES_RECORD_SCALE_REFERENCE:-false}" == true ]]; then
+            scale_args+=(--record-reference)
+        fi
+        python3 "$repo_dir/scripts/spaces-scale-check" "$evidence/spaces-scale" "$artifact" "${scale_args[@]}"
         printf '%s\n' 'Owned release-equivalent timing against the frozen signed dataset. Physical device qualification remains separate.' > "$evidence/scope.txt"
     elif [[ -n "${SPACES_SCALE_COMPARE:-}" ]]; then
         reference="$repo_dir/.scratch/spaces-scale-reference"
