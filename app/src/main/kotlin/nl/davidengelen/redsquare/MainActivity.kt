@@ -344,13 +344,17 @@ class MainActivity : ComponentActivity() {
                     account?.visible(active) {
                         withContext(Dispatchers.Main.immediate) {
                             val view = window.decorView
-                            val observer = view.viewTreeObserver.takeIf { view.isHardwareAccelerated && it.isAlive }
-                            if (observer != null) {
-                                val frame = nl.davidengelen.redsquare.ui.FirstContentFrame()
-                                frame.submit(observer)
-                                try { withTimeoutOrNull(1_000) { frame.submitted.await() } }
-                                finally { frame.dispose() }
-                            }
+                            val observer = view.viewTreeObserver.takeIf {
+                                !usernameOpen && !openingInitialSpace && view.isAttachedToWindow && view.isHardwareAccelerated && it.isAlive
+                            } ?: return@withContext false
+                            val frame = nl.davidengelen.redsquare.ui.FirstContentFrame()
+                            frame.submit(observer)
+                            try {
+                                withTimeoutOrNull(1_000) {
+                                    frame.submitted.await()
+                                    true
+                                } ?: false
+                            } finally { frame.dispose() }
                         }
                     }
                 }
