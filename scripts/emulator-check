@@ -6,6 +6,15 @@ if [[ "${TEST_SCOPE:-full}" == scroll-profile* ]]; then artifact="$repo_dir/app/
 if [[ "${SPACES_SCALE_SMOKE:-false}" == true || "${SPACES_SCALE_FULL:-false}" == true ]]; then artifact="$repo_dir/app/build/outputs/apk/performance/app-performance.apk"; fi
 if [[ ! -f "$artifact" ]]; then echo 'Build the diagnostic APK first' >&2; exit 2; fi
 evidence="$repo_dir/.scratch/device-evidence/api-$TEST_DEVICE_API"
+if [[ -n "${MESA_DIAGNOSTIC_SLOT:-}" ]]; then
+    [[ "${GITHUB_ACTIONS:-}" == true && "${SPACES_SCALE_COMPARE:-}" == paired:self &&
+       "${SPACES_SCALE_SMOKE:-}" == true && "${SPACES_SCALE_FULL:-}" == false && "$TEST_DEVICE_API" == 37.0 ]]
+    case "$MESA_DIAGNOSTIC_SLOT:${LP_NUM_THREADS:-default}" in
+        default-first:default|two-first:2|two-second:2|default-second:default) ;;
+        *) echo "Invalid Mesa diagnostic slot" >&2; exit 2 ;;
+    esac
+    evidence="$evidence-$MESA_DIAGNOSTIC_SLOT"
+fi
 mkdir -p "$evidence"
 emulator_log="$evidence/emulator.log"
 if [[ "$TEST_DEVICE_API" == 29 ]]; then
@@ -86,7 +95,11 @@ emulator -avd redsquare-proof "${camera_args[@]}" -accel "$acceleration" -no-win
     -no-boot-anim "${graphics_args[@]}" -cores "$test_cores" -memory "$test_memory" \
     > "$emulator_log" 2>&1 &
 emulator_pid=$!
-trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+if [[ -n "${MESA_DIAGNOSTIC_SLOT:-}" ]]; then
+    trap 'kill "$emulator_pid" 2>/dev/null || true; wait "$emulator_pid" 2>/dev/null || true' EXIT
+else
+    trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+fi
 adb start-server
 for ((attempt=0; attempt<120; attempt++)); do
     if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
@@ -151,6 +164,11 @@ if [[ "${SPACES_SCALE_SMOKE:-false}" == true || "${SPACES_SCALE_FULL:-false}" ==
         fi
         python3 "$repo_dir/scripts/spaces-scale-check" "$evidence/spaces-scale" "$artifact" "${scale_args[@]}"
         printf '%s\n' 'Owned release-equivalent timing against the frozen signed dataset. Physical device qualification remains separate.' > "$evidence/scope.txt"
+    elif [[ -n "${MESA_DIAGNOSTIC_SLOT:-}" ]]; then
+        printf '%s\n' "${LP_NUM_THREADS:-default}" > "$evidence/mesa-worker-setting.txt"
+        ps -L -p "$emulator_pid" -o comm= > "$evidence/host-render-threads-before.txt"
+        python3 "$repo_dir/scripts/spaces-scale-check" "$evidence/diagnostic" "$artifact" --diagnostic "$repo_dir"
+        ps -L -p "$emulator_pid" -o comm= > "$evidence/host-render-threads-after.txt"
     elif [[ -n "${SPACES_SCALE_COMPARE:-}" ]]; then
         reference="$repo_dir/.scratch/spaces-scale-reference"
         if [[ "$SPACES_SCALE_COMPARE" == paired:self ]]; then reference="$repo_dir"; fi

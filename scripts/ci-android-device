@@ -19,7 +19,12 @@ esac
 export TEST_DEVICE_API="$1" TEST_SYSTEM_IMAGE="$system_image" TEST_PAGE_SIZE="$page_size"
 device_directory="api-$1"
 if [[ "$page_size" == 16384 ]]; then device_directory+="-16kb"; fi
-export ANDROID_USER_HOME="$repo_dir/.scratch/android-devices/$device_directory"
+if [[ -n "${MESA_DIAGNOSTIC_SLOT:-}" ]]; then
+    [[ "${GITHUB_ACTIONS:-}" == true && "$1" == 37.0 && -d "$MESA_DIAGNOSTIC_HOME" ]]
+    export ANDROID_USER_HOME="$MESA_DIAGNOSTIC_HOME"
+else
+    export ANDROID_USER_HOME="$repo_dir/.scratch/android-devices/$device_directory"
+fi
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
