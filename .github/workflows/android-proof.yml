@@ -57,6 +57,7 @@ jobs:
           unzip -q "$TOOL_DIR/perfetto.zip" -d "$TOOL_DIR"
           TRACE_PROCESSOR="$(find "$TOOL_DIR" -type f -name trace_processor_shell -print -quit)"
           test -n "$TRACE_PROCESSOR"
+          chmod u+x "$TRACE_PROCESSOR"
           "$TRACE_PROCESSOR" --quiet --no-agent --no-ftrace-raw query -f "$PROOF_DIR/perfetto-validation.sql" "$PROOF_DIR/native-scale.pftrace" > replay/replayed.csv 2> replay/replayed.log
           python3 - "$PROOF_DIR" <<'PYTHON'
           import csv
