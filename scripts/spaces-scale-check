@@ -90,7 +90,13 @@ device = adb('shell', 'getprop', 'ro.build.fingerprint').decode().strip()
 if reference is not None and reference['device'] != device:
     raise RuntimeError('The running system image differs from the frozen reference')
 if full and reference is not None:
-    if reference.get('runtime') != runtime or reference['fixtureContractSha256'] != sha(contract):
+    expected_runtime = reference.get('runtime', {})
+    expected_memory_kib = expected_runtime.get('guestMemoryKiB', 0)
+    # Linux MemTotal excludes reserved pages even when the emulator receives
+    # the same memory allocation. Compare usable memory at MiB precision.
+    same_usable_memory = round(expected_memory_kib / 1024) == round(runtime['guestMemoryKiB'] / 1024)
+    same_configuration = (runtime | {'guestMemoryKiB': expected_memory_kib}) == expected_runtime
+    if not (same_configuration and same_usable_memory) or reference['fixtureContractSha256'] != sha(contract):
         raise RuntimeError('A measured comparison baseline from the same reference is required')
     if reference['systemImagePropertiesSha256'] != sha(evidence.parent / 'system-image.properties'):
         raise RuntimeError('The installed Android image revision differs from the measured reference')
