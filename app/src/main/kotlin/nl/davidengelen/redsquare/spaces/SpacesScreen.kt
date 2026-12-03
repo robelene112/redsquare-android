@@ -647,14 +647,6 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         }
                         var retainedMessage by remember { mutableStateOf<SpaceClient.Message?>(null) }
                         var checkedOverlayId by remember { mutableStateOf<String?>(null) }
-                        val overlayMessage = state.messages.firstOrNull { it.id == overlayId } ?: retainedMessage?.takeIf { it.id == overlayId }
-                        LaunchedEffect(overlayId, overlayMode, state.messages) {
-                            val id = overlayId ?: return@LaunchedEffect
-                            if (overlayMode == null) return@LaunchedEffect
-                            val resolved = state.messages.firstOrNull { it.id == id } ?: account.loadMessage(target, id)
-                            if (resolved != null) retainedMessage = resolved
-                            checkedOverlayId = id
-                        }
                         if (!compactTyping) threadParent?.let { parent ->
                             val text = parent.text ?: stringResource(
                                 if (parent.deleted) R.string.spaces_message_deleted else R.string.spaces_message_unavailable)
@@ -913,38 +905,48 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                             // including when the last message is taller than the viewport.
                             item(key = "spaces-conversation-end") { Spacer(Modifier.height(1.dp)) }
                         }
-                        val acceptedOverlay = overlayMessage?.let { !it.pending && !it.rejected && !it.cancelled } == true
-                        val editableOverlay = acceptedOverlay && overlayMessage?.deleted == false && overlayMessage.author == account.ownerKey && canWrite
-                        MessageOverlays(overlayMessage, overlayMode, overlayText, { overlayText = it }, { overlayMode = null },
-                            loadingTarget = overlayMessage == null && overlayId != null && overlayId != checkedOverlayId,
-                            selectMode = { mode ->
-                                if (mode == MessageOverlay.EDIT) overlayText = overlayMessage?.change?.text ?: overlayMessage?.text.orEmpty()
-                                overlayMode = mode
-                            },
-                            edit = if (editableOverlay) ({ text, done -> account.editMessage(target, requireNotNull(overlayMessage), text, done) }) else null,
-                            remove = if (acceptedOverlay && overlayMessage?.deleted == false && canWrite && (overlayMessage.author == account.ownerKey || selected.canManage))
-                                ({ done -> account.deleteMessage(target, overlayMessage, done) }) else null,
-                            report = if (acceptedOverlay && overlayMessage?.deleted == false && reportingAvailable)
-                                ({ reason -> account.reportMessage(target, overlayMessage.id, reason) }) else null,
-                            copyLink = if (acceptedOverlay && overlayMessage?.deleted == false && overlayMessage.position != null)
-                                ({ account.destinationLink(target, SpaceDestination.Kind.MESSAGE, overlayMessage.id) }) else null,
-                            cancel = if (overlayMessage?.pending == true && !overlayMessage.attempted)
-                                ({ done -> account.cancelSend(target, overlayMessage.id, done) }) else null,
-                            react = if (acceptedOverlay && overlayMessage?.deleted == false && selected.canReact && overlayMessage.ownReactionsAvailable)
-                                ({ emoji, onFinished ->
-                                    val mode = overlayMode
-                                    react(overlayMessage, emoji) { saved ->
-                                        if (overlayId == overlayMessage.id && overlayMode == mode) onFinished(saved)
-                                    }
-                                }) else null,
-                            savingReaction = overlayMessage?.id?.let(savingReactions::get),
-                            pin = if (acceptedOverlay && overlayMessage?.deleted == false && overlayMessage.pinAvailable && selected.canPin && !overlayMessage.pinPending)
-                                ({ done -> account.pinMessage(target, overlayMessage, !overlayMessage.pinned, done) }) else null,
-                            cancelPin = overlayMessage?.pinChange?.takeIf { !it.attempted && !it.rejected && !it.cancelled }?.let { change ->
-                                { done -> account.cancelChange(target, change.operationId, done) }
-                            },
-                            loadReactions = overlayMessage?.let { message -> { after -> account.loadReactionPage(target, message, after) } },
-                            working = state.working)
+                        // Start the modal host on first use and keep it through sheet exit animations.
+                        overlayId?.let { id ->
+                            val visibleMessage = state.messages.firstOrNull { it.id == id }
+                            val overlayMessage = visibleMessage ?: retainedMessage?.takeIf { it.id == id }
+                            if (overlayMode != null) LaunchedEffect(target, id, overlayMode, state.messages) {
+                                val resolved = visibleMessage ?: account.loadMessage(target, id)
+                                if (resolved != null) retainedMessage = resolved
+                                checkedOverlayId = id
+                            }
+                            val acceptedOverlay = overlayMessage?.let { !it.pending && !it.rejected && !it.cancelled } == true
+                            val editableOverlay = acceptedOverlay && overlayMessage?.deleted == false && overlayMessage.author == account.ownerKey && canWrite
+                            MessageOverlays(overlayMessage, overlayMode, overlayText, { overlayText = it }, { overlayMode = null },
+                                loadingTarget = overlayMessage == null && id != checkedOverlayId,
+                                selectMode = { mode ->
+                                    if (mode == MessageOverlay.EDIT) overlayText = overlayMessage?.change?.text ?: overlayMessage?.text.orEmpty()
+                                    overlayMode = mode
+                                },
+                                edit = if (editableOverlay) ({ text, done -> account.editMessage(target, requireNotNull(overlayMessage), text, done) }) else null,
+                                remove = if (acceptedOverlay && overlayMessage?.deleted == false && canWrite && (overlayMessage.author == account.ownerKey || selected.canManage))
+                                    ({ done -> account.deleteMessage(target, overlayMessage, done) }) else null,
+                                report = if (acceptedOverlay && overlayMessage?.deleted == false && reportingAvailable)
+                                    ({ reason -> account.reportMessage(target, overlayMessage.id, reason) }) else null,
+                                copyLink = if (acceptedOverlay && overlayMessage?.deleted == false && overlayMessage.position != null)
+                                    ({ account.destinationLink(target, SpaceDestination.Kind.MESSAGE, overlayMessage.id) }) else null,
+                                cancel = if (overlayMessage?.pending == true && !overlayMessage.attempted)
+                                    ({ done -> account.cancelSend(target, overlayMessage.id, done) }) else null,
+                                react = if (acceptedOverlay && overlayMessage?.deleted == false && selected.canReact && overlayMessage.ownReactionsAvailable)
+                                    ({ emoji, onFinished ->
+                                        val mode = overlayMode
+                                        react(overlayMessage, emoji) { saved ->
+                                            if (overlayId == overlayMessage.id && overlayMode == mode) onFinished(saved)
+                                        }
+                                    }) else null,
+                                savingReaction = overlayMessage?.id?.let(savingReactions::get),
+                                pin = if (acceptedOverlay && overlayMessage?.deleted == false && overlayMessage.pinAvailable && selected.canPin && !overlayMessage.pinPending)
+                                    ({ done -> account.pinMessage(target, overlayMessage, !overlayMessage.pinned, done) }) else null,
+                                cancelPin = overlayMessage?.pinChange?.takeIf { !it.attempted && !it.rejected && !it.cancelled }?.let { change ->
+                                    { done -> account.cancelChange(target, change.operationId, done) }
+                                },
+                                loadReactions = overlayMessage?.let { message -> { after -> account.loadReactionPage(target, message, after) } },
+                                working = state.working)
+                        }
                         if ((state.hasLater || !state.followingLatest && !state.exactDestination) && !compactTyping) {
                             val newerActivity = stringResource(R.string.spaces_newer_messages_available)
                             val latestMessages = stringResource(R.string.spaces_latest_messages)
