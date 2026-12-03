@@ -1,36 +1,58 @@
-name: Compare stock Android on the owned Mesa reference
+name: Verify Android 17 hardware graphics on the free Intel Mac runner
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  stock-render:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
+  mac-android:
+    runs-on: macos-15-intel
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Prepare the same hosted emulator and system image
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/
+      - name: Verify the Android emulator and capture built-in Settings frames
+        shell: bash
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          sudo chmod 666 /dev/kvm
-          scripts/ci-android-setup
-      - name: Measure stock Settings launches and foreground returns
-        env:
-          STOCK_MESA_CONTROL: 'true'
-          SPACES_SCALE_SMOKE: 'true'
-          TEST_SCOPE: spaces-journey-android17
-        run: |
-          mkdir -p .scratch/device-evidence
-          git rev-parse HEAD > .scratch/device-evidence/stock-source.txt
-          lscpu > .scratch/device-evidence/stock-host-cpu.txt
-          scripts/ci-android-device 37.0
-      - name: Retain the stock control
+          set -euo pipefail
+          mkdir mac-evidence
+          git rev-parse HEAD > mac-evidence/source.txt
+          sysctl hw.ncpu hw.memsize machdep.cpu.brand_string kern.hv_support > mac-evidence/host.txt
+          system_profiler SPDisplaysDataType > mac-evidence/host-graphics.txt
+          sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          export PATH="$(dirname "$sdkmanager"):$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          scripts/ci-sdk-install "$sdkmanager" emulator 'system-images;android-37.0;google_apis;x86_64'
+          emulator -accel-check | tee mac-evidence/acceleration.txt
+          emulator -version | tee mac-evidence/emulator-version.txt
+          export ANDROID_AVD_HOME="$(mktemp -d "$RUNNER_TEMP/redsquare-stock-avd.XXXXXX")"
+          printf 'no\n' | avdmanager create avd --name redsquare-proof --package 'system-images;android-37.0;google_apis;x86_64'
+          printf '%s\n' 'disk.dataPartition.size=2G' >> "$ANDROID_AVD_HOME/redsquare-proof.avd/config.ini"
+          emulator -avd redsquare-proof -accel on -gpu host -cores 3 -memory 4096 -no-snapshot -no-boot-anim -no-audio -no-window > mac-evidence/emulator.log 2>&1 &
+          launcher=$!
+          trap 'kill "$launcher" 2>/dev/null || true' EXIT
+          adb start-server
+          for ((attempt=0; attempt<120; attempt++)); do
+              if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+              kill -0 "$launcher" || exit 1
+              sleep 2
+          done
+          [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+          adb shell getprop ro.build.fingerprint > mac-evidence/system-build.txt
+          adb shell getconf PAGE_SIZE > mac-evidence/page-size.txt
+          adb shell getconf _NPROCESSORS_ONLN > mac-evidence/guest-cores.txt
+          adb shell cat /proc/meminfo > mac-evidence/guest-memory.txt
+          adb shell cmd gpu vkjson > mac-evidence/vulkan.json
+          adb shell svc power stayon true
+          adb shell wm dismiss-keyguard
+          adb shell am force-stop com.android.settings
+          adb shell setprop debug.hwui.renderer skiavk
+          python3 scripts/platform-render-control.py mac-evidence/settings
+      - name: Retain the hardware feasibility evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: stock-mesa-diagnostics
-          path: .scratch/device-evidence/
+          name: macos-android-graphics
+          path: mac-evidence/
           retention-days: 14
