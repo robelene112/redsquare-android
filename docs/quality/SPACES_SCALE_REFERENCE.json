@@ -1,14 +1,33 @@
 {
-  "run": 45714810461,
-  "source": "4ffce999196b4c5601757edda96361d3a4b2b785",
-  "timingSha256": "49cd5569438e241305fc1c6a1e53a9530de8016e48bc7b8f53da278912c8406b",
-  "warmFramestatsSha256": "30a0b3797aeae615ff64a339188ed8b7791c37234f8269d5bcb4cde35708a2b1",
-  "fixtureContractSha256": "6da724907bb0d869bf5fe8d689489de277e78539f871ec13d5f0f7aa1759943d",
+  "run": 47096997540,
+  "source": "a893136fe7494e644ea7d1b9d5f6fe9e5beff797",
+  "workflow": "a893136fe7494e644ea7d1b9d5f6fe9e5beff797",
+  "timingSha256": "3d554fb9008806f0dbfd5cd6cdf1709ba8819f76f9cdea64f5fe2f08dfc28363",
+  "warmFramestatsSha256": "9272760d5d969c2bad424f1615c41fe9d878cb2b2eb8b22d70aa0f71eee99db1",
+  "fixtureContractSha256": "3c30eaaba1b0a3eb46317dfcb77c4015daac883810ba7b7cea50e6a01a6453e7",
   "device": "google/sdk_gphone64_x86_64/emu64xa:17/CE2A.260420.051.A3/16571990:userdebug/dev-keys",
+  "systemImageRevision": "7",
+  "systemImagePropertiesSha256": "1f50787fdc2c40508ba14e4bfb1e402c8a71bf435a59f9301e0f841807a07f8e",
+  "activeDisplayRefreshHz": 60.000004,
+  "runtime": {
+    "backend": "lavapipe",
+    "vulkan": {
+      "deviceName": "Goldfish GFXStream (llvmpipe (LLVM 21.1.8, 256 bits))",
+      "apiVersion": 4206592.0,
+      "driverVersion": 109056099.0
+    },
+    "appRenderPipeline": "Skia (Vulkan)",
+    "emulatorVersion": "37.3.10.0 (build_id 16970787) (CL:N/A)",
+    "guestCores": 3,
+    "pageSize": 4096,
+    "abi": "x86_64",
+    "guestMemoryKiB": 4006608
+  },
   "metrics": {
-    "reactionCommittedFrameP95Ms": 1527.925628,
-    "warmFrameP95Ms": 45.850639,
-    "observedWarmBudgetMissShare": 0.06512301013024602,
-    "maximumTraceFrameMs": 905.396583
-  }
+    "reactionCommittedFrameP95Ms": 344.466614,
+    "warmFrameP95Ms": 17.15802,
+    "observedWarmBudgetMissShare": 0.0246189917936694,
+    "maximumTraceFrameMs": 680.479658
+  },
+  "artifactSha256": "ed0fd52ccbcd0f909229795cb7386a38ad46459eec8f797c1e364dc556d28ebf"
 }
