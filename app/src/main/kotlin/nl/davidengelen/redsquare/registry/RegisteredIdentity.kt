@@ -216,15 +216,14 @@ private class RegisteredIdentities(
     }
 
     private suspend fun discoverDirectory() {
-        for (first in directoryPending) {
-            val keys = mutableListOf(first)
-            delay(20)
-            while (keys.size < 50) keys += directoryPending.tryReceive().getOrNull() ?: break
+        while (true) {
+            val keys = directoryRetry.nextBatch(directoryPending) ?: return
             val dropped = keys.filter { it !in visible || it in labels }
             dropped.forEach { directoryInFlight.remove(it) }
             keys.removeAll(dropped.toSet())
             if (keys.isEmpty()) continue
             var successfulRead = false
+            var timedOut = false
             try {
                 val names = withContext(Dispatchers.IO) {
                     // A disposable read-only peer identity is separate from the user's account wallet.
@@ -234,27 +233,29 @@ private class RegisteredIdentities(
                 }
                 successfulRead = true
                 saveDirectoryLabels(names, IdentityNameOrigin.DIRECTORY)
-            } catch (_: TimeoutCancellationException) { currentCoroutineContext().ensureActive() }
+            } catch (_: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                timedOut = true
+            }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { /* A directory outage never changes author identity or ownership. */ }
             finally {
                 keys.forEach { directoryInFlight.remove(it) }
-                directoryRetry.afterRead(keys, successfulRead)
+                directoryRetry.afterRead(keys, successfulRead, timedOut)
             }
         }
     }
 
     private suspend fun discoverSelected() {
         try {
-            for (first in pending) {
-                val keys = mutableListOf(first)
-                delay(20)
-                while (keys.size < 50) keys += pending.tryReceive().getOrNull() ?: break
+            while (true) {
+                val keys = selectedRetry.nextBatch(pending) ?: return
                 val dropped = keys.filter { it !in visible || labels[it]?.saveError == false }
                 dropped.forEach { inFlight.remove(it) }
                 keys.removeAll(dropped.toSet())
                 if (keys.isEmpty()) { closeSelectedWhenIdle(); continue }
                 var successfulRead = false
+                var timedOut = false
                 try {
                     val peer = selectedConnection ?: SaitoPeer(requireNotNull(wallet), endpoint)
                         .also { selectedConnection = it }
@@ -266,12 +267,13 @@ private class RegisteredIdentities(
                     saveDirectoryLabels(hints, IdentityNameOrigin.SELECTED_NODE)
                 } catch (_: TimeoutCancellationException) {
                     currentCoroutineContext().ensureActive()
+                    timedOut = true
                     selectedConnection?.close(); selectedConnection = null
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { selectedConnection?.close(); selectedConnection = null }
                 finally {
                     keys.forEach { inFlight.remove(it) }
-                    selectedRetry.afterRead(keys, successfulRead)
+                    selectedRetry.afterRead(keys, successfulRead, timedOut)
                     closeSelectedWhenIdle()
                 }
             }
@@ -327,15 +329,42 @@ private class VisibleNameRetry(private val scope: CoroutineScope, private val ne
     private val request: (String) -> Unit) {
     private val jobs = mutableMapOf<String, Job>()
     private val failures = mutableMapOf<String, Int>()
+    private val individual = mutableSetOf<String>()
+    private var nextKey: String? = null
 
     fun isScheduled(key: String): Boolean = key in jobs
 
-    fun release(key: String) { jobs.remove(key)?.cancel(); failures.remove(key) }
+    fun release(key: String) {
+        jobs.remove(key)?.cancel()
+        failures.remove(key)
+        individual.remove(key)
+    }
 
-    fun afterRead(keys: Collection<String>, successful: Boolean) {
+    suspend fun nextBatch(pending: Channel<String>): MutableList<String>? {
+        val first = nextKey ?: pending.receiveCatching().getOrNull() ?: return null
+        nextKey = null
+        val keys = mutableListOf(first)
+        if (first in individual) return keys
+        delay(20)
+        while (keys.size < 50) {
+            val next = pending.tryReceive().getOrNull() ?: break
+            if (next in individual) {
+                nextKey = next
+                break
+            }
+            keys.add(next)
+        }
+        return keys
+    }
+
+    fun afterRead(keys: Collection<String>, successful: Boolean, timedOut: Boolean) {
         keys.forEach { key ->
             if (!needed(key) || !scope.isActive) { release(key); return@forEach }
             jobs.remove(key)?.cancel()
+            // A stalled reverse lookup can withhold the entire response. Retry that batch's
+            // authors independently, using the same queue and backoff as ordinary reads.
+            if (timedOut && keys.size > 1) individual.add(key)
+            if (successful) individual.remove(key)
             val pause = if (successful) { failures.remove(key); 5 * 60_000L }
                 else {
                     val attempt = ((failures[key] ?: 0) + 1).coerceAtMost(7)
