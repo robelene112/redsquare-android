@@ -27,10 +27,12 @@ jobs:
               "$sdkmanager" "--sdk_root=$ANDROID_HOME" emulator 'system-images;android-37.0;google_apis;x86_64'
           emulator -accel-check | tee mac-evidence/acceleration.txt
           emulator -version | tee mac-evidence/emulator-version.txt
+          emulator -help-all > mac-evidence/emulator-options.txt 2>&1 || true
+          grep -in -m 5 'use.host.vulkan\|host GPU for vulkan' mac-evidence/emulator-options.txt || true
           export ANDROID_AVD_HOME="$(mktemp -d "$RUNNER_TEMP/redsquare-stock-avd.XXXXXX")"
           printf 'no\n' | avdmanager create avd --name redsquare-proof --package 'system-images;android-37.0;google_apis;x86_64'
           printf '%s\n' 'disk.dataPartition.size=2G' >> "$ANDROID_AVD_HOME/redsquare-proof.avd/config.ini"
-          emulator -avd redsquare-proof -accel on -gpu host -use-host-vulkan -cores 3 -memory 4096 -no-snapshot -no-boot-anim -no-audio > mac-evidence/emulator.log 2>&1 &
+          emulator -avd redsquare-proof -accel on -gpu host -use_host_vulkan -cores 3 -memory 4096 -no-snapshot -no-boot-anim -no-audio > mac-evidence/emulator.log 2>&1 &
           launcher=$!
           trap 'kill "$launcher" 2>/dev/null || true' EXIT
           adb start-server
