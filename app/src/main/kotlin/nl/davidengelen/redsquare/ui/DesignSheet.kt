@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun DesignSheet(expanded: Boolean, title: String, onDismiss: () -> Unit, contentKey: Any? = null,
     footer: (@Composable ColumnScope.(Modifier) -> Unit)? = null, onHidden: () -> Unit = {},
-    onDismissStarted: (() -> Unit)? = null,
+    onDismissStarted: (() -> Unit)? = null, modifier: Modifier = Modifier,
     content: @Composable ColumnScope.(Modifier) -> Unit) {
     val firstAction = remember { FocusRequester() }
     val hidden by rememberUpdatedState(onHidden)
@@ -51,7 +51,7 @@ internal fun DesignSheet(expanded: Boolean, title: String, onDismiss: () -> Unit
         }
     }
     LaunchedEffect(expanded, mounted) { if (!expanded && !mounted) hidden() }
-    if (mounted) ModalBottomSheet(onDismissRequest = requestDismiss, sheetState = state,
+    if (mounted) ModalBottomSheet(onDismissRequest = requestDismiss, modifier = modifier, sheetState = state,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         SheetKeyboardWindow(requestDismiss) { firstAction.requestFocus(FocusDirection.Enter) }
         val scroll = key(contentKey) { rememberScrollState() }
