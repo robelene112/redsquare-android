@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
@@ -19,11 +20,45 @@ import org.junit.Test
 class NameDirectoryRecoveryTest {
     @get:Rule val ui = createEmptyComposeRule()
 
-    @Test fun unansweredAuthorsCannotBlockAnotherAuthorsDirectoryName() = recoverBatch(selectedNode = false)
+    @Test fun unansweredAuthorsCannotBlockAnotherAuthorsDirectoryName() = withAuthorViewport {
+        recoverBatch(selectedNode = false)
+    }
 
-    @Test fun unansweredAuthorsCannotBlockASelectedNodeNameOrItsSignedProof() = recoverBatch(selectedNode = true)
+    @Test fun unansweredAuthorsCannotBlockASelectedNodeNameOrItsSignedProof() = withAuthorViewport {
+        recoverBatch(selectedNode = true)
+    }
 
-    private fun recoverBatch(selectedNode: Boolean) {
+    @Test fun aRejectedBatchCanRecoverAnUnaffectedDirectoryName() = withAuthorViewport {
+        recoverBatch(selectedNode = false, rejectBatch = true)
+    }
+
+    private fun withAuthorViewport(block: () -> Unit) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        check(instrumentation.targetContext.packageName == "nl.davidengelen.redsquare.dev" &&
+            android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        val device = UiDevice.getInstance(instrumentation)
+        val originalSize = device.executeShellCommand("wm size").trim()
+        val originalDensity = device.executeShellCommand("wm density").trim()
+        val size = Regex("Override size: ([0-9]+x[0-9]+)").find(originalSize)?.groupValues?.get(1) ?: "reset"
+        val density = Regex("Override density: ([0-9]+)").find(originalDensity)?.groupValues?.get(1) ?: "reset"
+        var primary: Throwable? = null
+        try {
+            // All three author rows must enter the visible feed together before the first read.
+            device.executeShellCommand("wm density 160")
+            device.executeShellCommand("wm size 320x900")
+            check(device.executeShellCommand("wm size").lineSequence().any { it.trim() == "Override size: 320x900" })
+            block()
+        } catch (failure: Throwable) { primary = failure; throw failure }
+        finally {
+            cleanupAfterTest(primary,
+                { device.executeShellCommand("wm size $size")
+                    check(device.executeShellCommand("wm size").trim() == originalSize) },
+                { device.executeShellCommand("wm density $density")
+                    check(device.executeShellCommand("wm density").trim() == originalDensity) })
+        }
+    }
+
+    private fun recoverBatch(selectedNode: Boolean, rejectBatch: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         fun asset(name: String) = instrumentation.context.assets.open(name).bufferedReader().use {
@@ -50,21 +85,27 @@ class NameDirectoryRecoveryTest {
             val singleKey = keys.singleOrNull()
             if (initialBatchAt.get() > 0 && singleKey != null && singleKey in allAuthors)
                 individualReads.putIfAbsent(singleKey, now)
-            keys.any { it in silentKeys }
+            !rejectBatch && keys.any { it in silentKeys }
         }
         val answer: (JsonObject) -> String = { criteria ->
             if (criteria.get("request").asString == "registry namecheck") {
                 assertEquals(name, criteria.get("identifier").asString)
                 proof.toString()
             } else JsonObject().apply {
-                if (criteria.getAsJsonArray("keys").any { it.asString == responsive }) addProperty(responsive, name)
+                val keys = criteria.getAsJsonArray("keys").map { it.asString }
+                if (rejectBatch && keys.any { it in silentKeys }) addProperty("err", "Lookup unavailable")
+                else if (responsive in keys) addProperty(responsive, name)
             }.toString()
         }
         val directory = ControlledFeedPeer("[]", registryResponse = answer,
             archiveResponse = { error("A name directory must never receive content requests") })
         directory.withholdRegistryReply = withhold
         directory.start().use { server ->
-            val source = if (selectedNode) "selected" else "directory"
+            val source = when {
+                selectedNode -> "selected"
+                rejectBatch -> "directory-rejected"
+                else -> "directory"
+            }
             withAppFrameFixture("$source-batch-recovery", "name-directory-recovery-evidence",
                 feedRows = (silentRows + responsiveRow).joinToString(prefix = "[", postfix = "]"),
                 configurePeer = { if (selectedNode) it.withholdRegistryReply = withhold },
