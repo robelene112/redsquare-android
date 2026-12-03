@@ -1,28 +1,53 @@
-name: Check hosted Android acceleration availability
+name: Verify Android 17 graphics on the free Windows runner
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  mac-intel:
-    runs-on: macos-15-intel
-    timeout-minutes: 5
-    steps:
-      - name: Check hardware acceleration and available graphics
-        run: |
-          uname -m
-          sysctl kern.hv_support
-          system_profiler SPDisplaysDataType
-          emulator="$ANDROID_HOME/emulator/emulator"
-          if [[ -x "$emulator" ]]; then "$emulator" -accel-check; fi
-  windows:
+  windows-android:
     runs-on: windows-2025
-    timeout-minutes: 5
+    timeout-minutes: 14
     steps:
-      - name: Check WHPX and the preinstalled Android SDK
+      - name: Boot the Android 17 image and identify its graphics device
         shell: pwsh
         run: |
-          Get-ComputerInfo -Property HyperVRequirement*
-          Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform | Format-List FeatureName,State
+          New-Item -ItemType Directory -Path windows-evidence | Out-Null
+          $sdkmanager = Get-ChildItem (Join-Path $env:ANDROID_HOME 'cmdline-tools') -Filter sdkmanager.bat -Recurse | Select-Object -First 1
+          if (-not $sdkmanager) { throw 'SDK manager is unavailable' }
+          $avdmanager = Join-Path $sdkmanager.DirectoryName 'avdmanager.bat'
           $emulator = Join-Path $env:ANDROID_HOME 'emulator/emulator.exe'
-          if (Test-Path $emulator) { & $emulator -accel-check }
-          Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion
+          $adb = Join-Path $env:ANDROID_HOME 'platform-tools/adb.exe'
+          & $sdkmanager.FullName emulator 'system-images;android-37.0;google_apis;x86_64'
+          if ($LASTEXITCODE -ne 0) { throw 'Android image install failed' }
+          & $emulator -accel-check | Set-Content windows-evidence/acceleration.txt
+          & $emulator -version | Set-Content windows-evidence/emulator-version.txt
+          $env:ANDROID_AVD_HOME = Join-Path $env:RUNNER_TEMP 'redsquare-stock-avd'
+          New-Item -ItemType Directory -Path $env:ANDROID_AVD_HOME | Out-Null
+          'no' | & $avdmanager create avd --name redsquare-proof --package 'system-images;android-37.0;google_apis;x86_64'
+          if ($LASTEXITCODE -ne 0) { throw 'Emulator setup failed' }
+          Set-Content (Join-Path $env:ANDROID_AVD_HOME 'redsquare-proof.avd/config.ini') -Value ((
+            Get-Content (Join-Path $env:ANDROID_AVD_HOME 'redsquare-proof.avd/config.ini') |
+              Where-Object { $_ -notmatch '^disk[.]dataPartition[.]size' }) + 'disk.dataPartition.size=2G')
+          $process = Start-Process $emulator -PassThru -ArgumentList @(
+            '-avd','redsquare-proof','-accel','on','-gpu','host','-cores','3','-memory','4096',
+            '-no-snapshot','-no-boot-anim','-no-audio','-no-window') -RedirectStandardOutput windows-evidence/emulator.log -RedirectStandardError windows-evidence/emulator-err.log
+          try {
+            & $adb start-server
+            for ($attempt=0; $attempt -lt 100; $attempt++) {
+              if ((& $adb shell getprop sys.boot_completed 2>$null) -eq '1') { break }
+              if ($process.HasExited) { throw 'Emulator stopped before boot' }
+              Start-Sleep -Seconds 2
+            }
+            if ((& $adb shell getprop sys.boot_completed) -ne '1') { throw 'Android did not boot' }
+            & $adb shell getprop ro.build.fingerprint | Set-Content windows-evidence/system-build.txt
+            & $adb shell cmd gpu vkjson | Set-Content windows-evidence/vulkan.json
+            Get-Content windows-evidence/vulkan.json
+          } finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id }
+          }
+      - name: Retain the hardware feasibility evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-android-graphics
+          path: windows-evidence/
+          retention-days: 14
