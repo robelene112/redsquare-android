@@ -322,7 +322,8 @@ def diagnose_scroll(adb, evidence, package, open_fixture, return_to_fixture, thr
     cold_pids = []
     cold_frames = []
     returns = []
-    config = FRAME_TIMELINE_TRACE + 'duration_ms: 360000\nwrite_into_file: true\nfile_write_period_ms: 5000\n'
+    trace_write_period_ms = 5_000
+    config = FRAME_TIMELINE_TRACE + f'duration_ms: 360000\nwrite_into_file: true\nfile_write_period_ms: {trace_write_period_ms}\n'
     with capture_trace(adb, evidence, config):
         for trial in range(1, 4):
             name = f'cold-{trial}'
@@ -385,6 +386,10 @@ def diagnose_scroll(adb, evidence, package, open_fixture, return_to_fixture, thr
             frames = observe(name)
             returns.append({'trial': trial, 'hot': hot, 'idleNs': previous_idle, 'foregroundNs': foreground[0],
                             'maximumFrameworkFrameMs': max(frame['durationMs'] for frame in frames)})
+        (evidence / 'foreground-returns.json').write_text(json.dumps(returns, indent=2) + '\n')
+        # A known frame from the last return can reach HWUI before the tracing
+        # producer has written it. Keep the trace open for one writer period.
+        time.sleep(trace_write_period_ms / 1000)
 
     warm_completed = sum(stage['completedFrames'] for name, stage in stages.items() if re.match(r'warm-\d+-swipe-', name))
     warm_observed = len(measured_warm)
@@ -400,6 +405,7 @@ def diagnose_scroll(adb, evidence, package, open_fixture, return_to_fixture, thr
         'coldPids': cold_pids,
         'coldMaximumFrameMsByLaunch': cold_frames,
         'foregroundReturns': returns,
+        'foregroundHwuiCensusComplete': all(stage['frameworkCount'] == stage['knownTokens'] for stage in foreground_coverage),
         'nativeTrace': trace,
         'warmCompleted': warm_completed,
         'warmObserved': warm_observed,
