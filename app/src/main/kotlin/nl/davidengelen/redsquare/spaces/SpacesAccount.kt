@@ -611,11 +611,14 @@ internal class SpacesAccount(context: Context, private val wallet: SaitoWallet, 
         visible(false)
     }
 
-    fun visible(active: Boolean) {
+    fun visible(active: Boolean, awaitRenderedFrame: suspend () -> Unit = {}) {
         if (wasVisible.getAndSet(active) == active) return
         if (!active) userScrollingConversation.set(null)
         ticker?.cancel(); ticker = null
         if (active) ticker = scope.launch {
+            // A warm screen already has cached content. Give its first render a turn
+            // before a routine poll competes for the renderer's CPU and the read locks.
+            if (mutable.value.ready) awaitRenderedFrame()
             while (isActive) { wake.trySend(Unit); delay(5_000) }
         }
         if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE) {
