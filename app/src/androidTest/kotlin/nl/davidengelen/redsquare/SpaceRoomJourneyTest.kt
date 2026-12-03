@@ -168,9 +168,16 @@ class SpaceRoomJourneyTest {
                 assertEquals(active.token, observed().participants.single().session)
                 assertFalse(active.microphone)
                 assertFalse(active.camera)
-                focusAndHear("microphone", "Unmute", folder, textLabel = true, completionTimeoutMillis = 20_000)
-                focusAndHear("camera", "Camera on", folder, textLabel = true)
-                focusAndHear("leave-room", "Leave room", folder, textLabel = true)
+                withFailureCapture({
+                    capture("talkback-active-room-failure")
+                    device.dumpWindowHierarchy(File(folder, "active-room-failure.xml"))
+                    File(folder, "active-room-compose-failure.txt").writeText(
+                        ui.onRoot(useUnmergedTree = true).printToString())
+                }) {
+                    focusAndHear("microphone", "Unmute", folder, textLabel = true, completionTimeoutMillis = 20_000)
+                    focusAndHear("camera", "Camera on", folder, textLabel = true)
+                    focusAndHear("leave-room", "Leave room", folder, textLabel = true)
+                }
                 click(automation, "Leave room")
                 waitText("0 people here", 20_000)
                 assertTrue(observed().participants.isEmpty())
