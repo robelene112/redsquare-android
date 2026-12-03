@@ -102,8 +102,7 @@ private class RegisteredIdentities(
             }
         }
     }
-    private class ProofRead(val name: String) { var job: Job? = null }
-    private val proofInFlight = mutableMapOf<String, ProofRead>()
+    private val proofInFlight = mutableSetOf<String>()
     private val proofLimit = Semaphore(4)
 
 
@@ -211,8 +210,9 @@ private class RegisteredIdentities(
         checkedAt: Long = System.currentTimeMillis(), browserSnapshot: Boolean = false) = withContext(Dispatchers.Main.immediate) {
         val saved = names.map { (key, name) -> DirectoryNameStore.Saved(key, name, origin, checkedAt, browserSnapshot) }
         if (saved.isEmpty()) return@withContext
-        if (origin == IdentityNameOrigin.SELECTED_NODE) saved.forEach {
-            if (!browserSnapshot || acceptsDirectoryLabel(it)) verifyHint(it.key, it.name, browserSnapshot)
+        // A browser snapshot supplies a label only. Targeted results can start a separate registrar check.
+        if (origin == IdentityNameOrigin.SELECTED_NODE && !browserSnapshot) {
+            saved.forEach { verifyHint(it.key, it.name) }
         }
         try { withContext(Dispatchers.IO) {
             val commitJob = currentCoroutineContext().job
@@ -250,13 +250,9 @@ private class RegisteredIdentities(
         }
     }
 
-    private fun verifyHint(publicKey: String, name: String, browserSnapshot: Boolean) {
-        val previous = proofInFlight[publicKey]
-        if (previous != null && (previous.name == name || browserSnapshot)) return
-        val read = ProofRead(name)
-        proofInFlight[publicKey] = read
-        previous?.job?.cancel()
-        read.job = scope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+    private fun verifyHint(publicKey: String, name: String) {
+        if (!proofInFlight.add(publicKey)) return
+        scope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
             try {
                 proofLimit.withPermit {
                     if (!withContext(Dispatchers.Main.immediate) {
@@ -277,14 +273,14 @@ private class RegisteredIdentities(
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { true }
                     withContext(Dispatchers.Main) {
-                        if (proofInFlight[publicKey] === read) labels[publicKey] = RegisteredIdentityLabel(record.identifier, saveError)
+                        labels[publicKey] = RegisteredIdentityLabel(record.identifier, saveError)
                     }
                 }
             } catch (_: TimeoutCancellationException) { currentCoroutineContext().ensureActive() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { /* Display labels do not become ownership evidence after a failed proof. */ }
             finally { withContext(NonCancellable + Dispatchers.Main) {
-                if (proofInFlight[publicKey] === read) proofInFlight.remove(publicKey)
+                proofInFlight.remove(publicKey)
             } }
         }
     }
