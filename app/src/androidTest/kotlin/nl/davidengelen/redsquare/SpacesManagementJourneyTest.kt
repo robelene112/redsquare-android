@@ -74,15 +74,7 @@ class SpacesManagementJourneyTest {
         launch(fixtures.get("link").asString).use { _ -> withFailureCapture({ capture("membership-ban-failure") }) {
             waitText("Membership message 17")
             ui.onNode(hasSetTextAction()).performTextReplacement(membershipDraft); closeKeyboard()
-            val earlier = ui.onNode(hasText("Membership message 5") and onScreen)
-            val scrollDeadline = SystemClock.elapsedRealtime() + 15_000
-            while (!earlier.isDisplayed() && SystemClock.elapsedRealtime() < scrollDeadline) {
-                history().performTouchInput {
-                    swipeDown(startY = height * .25f, endY = height * .75f, durationMillis = 350)
-                }
-                ui.waitForIdle()
-            }
-            earlier.assertIsDisplayed()
+            scrollHistoryTo("Membership message 5")
             waitUntil(15_000) {
                 var committed = false
                 membershipClient { client -> committed = client.readingAnchor(fixtures.get("space").asString, fixtures.get("general").asString) != null }
@@ -876,7 +868,7 @@ class SpacesManagementJourneyTest {
             waitText("Management message 17")
             ui.onNode(hasSetTextAction()).performTextReplacement("Keep the category-management channel draft")
             closeKeyboard()
-            history().performScrollToNode(hasText("Management message 5"))
+            scrollHistoryTo("Management message 5")
             val readingPixel = pixel("Management message 5")
             saveJson("category-reading-before.json", JsonObject().apply { addProperty("pixel", readingPixel) })
             openCategories()
@@ -1591,7 +1583,7 @@ class SpacesManagementJourneyTest {
             ui.onNodeWithText("Join this Space").assertDoesNotExist()
             ui.onNode(hasSetTextAction()).performTextReplacement("Keep the general draft")
             closeKeyboard()
-            history().performScrollToNode(hasText("Management message 5"))
+            scrollHistoryTo("Management message 5")
             readingPixel = pixel("Management message 5")
             capture("01-owner-reading")
             openMembers(fixtures); openRole()
@@ -2113,6 +2105,20 @@ class SpacesManagementJourneyTest {
         node.isDisplayed() && node.fetchSemanticsNode().let { it.size.height <= it.boundsInRoot.height + 1f }
     }
     private fun history() = ui.onNode(hasScrollToNodeAction() and onScreen)
+
+    private fun scrollHistoryTo(text: String) {
+        val message = ui.onNode(hasText(text) and onScreen)
+        val deadline = SystemClock.elapsedRealtime() + 15_000
+        // The channel treats native reading gestures as leaving live follow.
+        while (!message.isDisplayed() && SystemClock.elapsedRealtime() < deadline) {
+            history().performTouchInput {
+                swipeDown(startY = height * .25f, endY = height * .75f, durationMillis = 350)
+            }
+            ui.waitForIdle()
+        }
+        message.assertIsDisplayed()
+    }
+
     private fun closeKeyboard() { ui.waitForIdle(); androidx.test.espresso.Espresso.closeSoftKeyboard() }
     private fun pixel(text: String) = ui.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
     private fun assertPixel(text: String, expected: Float) = assertEquals("Actual channel reading pixel is preserved", expected, pixel(text), 1f)
