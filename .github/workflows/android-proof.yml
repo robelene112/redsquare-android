@@ -1,28 +1,35 @@
-name: Check hosted Android acceleration availability
+name: Android ARM host capacity
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  mac-intel:
-    runs-on: macos-15-intel
+  linux-arm:
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     steps:
-      - name: Check hardware acceleration and available graphics
+      - name: Observe hardware devices and installed SDK
         run: |
+          set -euxo pipefail
           uname -m
-          sysctl kern.hv_support
-          system_profiler SPDisplaysDataType
-          emulator="$ANDROID_HOME/emulator/emulator"
-          if [[ -x "$emulator" ]]; then "$emulator" -accel-check; fi
-  windows:
-    runs-on: windows-2025
+          lscpu
+          for device in /dev/kvm /dev/dri/renderD128; do
+            if [[ -e "$device" ]]; then ls -l "$device"; else printf 'Unavailable %s\n' "$device"; fi
+          done
+          if [[ -x "${ANDROID_HOME:-/nonexistent}/emulator/emulator" ]]; then
+            "$ANDROID_HOME/emulator/emulator" -version
+            "$ANDROID_HOME/emulator/emulator" -accel-check
+          fi
+  mac-arm:
+    runs-on: macos-15
     timeout-minutes: 5
     steps:
-      - name: Check WHPX and the preinstalled Android SDK
-        shell: pwsh
+      - name: Observe the host hypervisor and graphics
         run: |
-          Get-ComputerInfo -Property HyperVRequirement*
-          Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform | Format-List FeatureName,State
-          $emulator = Join-Path $env:ANDROID_HOME 'emulator/emulator.exe'
-          if (Test-Path $emulator) { & $emulator -accel-check }
-          Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion
+          set -euxo pipefail
+          uname -m
+          sysctl hw.ncpu kern.hv_support
+          system_profiler SPDisplaysDataType
+          if [[ -x "${ANDROID_HOME:-/nonexistent}/emulator/emulator" ]]; then
+            "$ANDROID_HOME/emulator/emulator" -version
+            "$ANDROID_HOME/emulator/emulator" -accel-check
+          fi
