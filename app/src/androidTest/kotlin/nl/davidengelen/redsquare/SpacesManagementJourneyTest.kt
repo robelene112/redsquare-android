@@ -1600,7 +1600,7 @@ class SpacesManagementJourneyTest {
             waitText("Management message 5"); assertPixel("Management message 5", readingPixel)
             openMembers(fixtures); openRole()
             command("management-drop-next", JsonObject().apply { addProperty("kind", "set-role") })
-            clickDialog("Make administrator")
+            clickDialog("Make administrator", scrollIntoView = false)
             waitText("Waiting for confirmation.", 5_000)
             var received = JsonObject()
             waitUntil(5_000) {
@@ -2079,12 +2079,13 @@ class SpacesManagementJourneyTest {
     }
     private fun drawerChannel(name: String) = ui.onNode(hasText(name) and hasClickAction() and hasAnyAncestor(
         SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.PaneTitle, context.getString(R.string.spaces_navigation_panel))))
-    private fun clickDialog(text: String) {
+    private fun clickDialog(text: String, scrollIntoView: Boolean = true) {
         val deadline = SystemClock.elapsedRealtime() + 5_000
         val match = hasText(text) and hasClickAction() and hasAnyAncestor(isDialog())
         waitUntil(5_000) { ui.onAllNodes(match).fetchSemanticsNodes().size == 1 }
         val node = ui.onNode(match)
-        val scrollable = ui.onAllNodes(match and hasAnyAncestor(hasScrollAction())).fetchSemanticsNodes().size == 1
+        val scrollable = scrollIntoView &&
+            ui.onAllNodes(match and hasAnyAncestor(hasScrollAction())).fetchSemanticsNodes().size == 1
         val remaining = deadline - SystemClock.elapsedRealtime()
         assertTrue("The dialog action remains inside5seconds", remaining > 0)
         node.clickReady(remaining, scrollIntoView = scrollable)

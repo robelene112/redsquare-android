@@ -85,7 +85,10 @@ import nl.davidengelen.redsquare.ui.DesignSheet
     val owner = state.members.firstOrNull { it.publicKey == account.ownerKey }?.role == SpaceRole.OWNER
     val change = state.roleChange?.takeIf { it.memberKey == visibleMember?.publicKey }
     val pending = change?.status in setOf(SpaceClient.ChangeStatus.QUEUED, SpaceClient.ChangeStatus.AWAITING_CONFIRMATION)
-    DesignSheet(active, stringResource(if (state.membershipSupported) R.string.spaces_manage_member else R.string.spaces_manage_role), onDismiss, footer = { first ->
+    // Restriction controls load after the sheet opens. Reserve the viewport up front so
+    // their changing height cannot move the role and removal buttons below the window.
+    DesignSheet(active, stringResource(if (state.membershipSupported) R.string.spaces_manage_member else R.string.spaces_manage_role), onDismiss,
+        modifier = Modifier.fillMaxHeight(), footer = { first ->
         SpaceManagementProblem(state.problem, account::clearProblem)
         if (visibleMember != null && owner && visibleMember.role != SpaceRole.OWNER && state.rolesSupported) {
             Button(onClick = { state.selected?.let { account.setAdministrator(it, visibleMember.publicKey, visibleMember.role != SpaceRole.ADMIN) } },
