@@ -7,6 +7,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import nl.davidengelen.redsquare.registry.RegistryLookup
 import nl.davidengelen.redsquare.saito.*
 import org.junit.Assert.*
@@ -24,13 +25,24 @@ class NameDirectoryPublicReadTest {
         )
         val folder = File(context.cacheDir, "name-directory-public-evidence").apply { mkdirs() }
         val observations = JsonArray()
+        var activeBackend: SaitoBackend? = null
+        var stage = "prepare"
+        var started = android.os.SystemClock.elapsedRealtime()
         try {
             for (backend in SaitoBackend.entries) {
+                activeBackend = backend
+                stage = "connect and authenticate"
+                started = android.os.SystemClock.elapsedRealtime()
                 val names = withContext(Dispatchers.IO) {
-                    SaitoPeer(SaitoWallet.create(), backend.peerUrl).use { peer ->
-                        RegistryLookup(peer, SaitoRegistry.REGISTRAR).hints(expected.keys)
+                    withTimeout(12_000) {
+                        SaitoPeer(SaitoWallet.create(), backend.peerUrl).use { peer ->
+                            peer.authenticate()
+                            stage = "await Registry query callback"
+                            RegistryLookup(peer, SaitoRegistry.REGISTRAR).hints(expected.keys)
+                        }
                     }
                 }
+                stage = "assert public names"
                 observations.add(JsonObject().apply {
                     addProperty("backend", backend.id); addProperty("checkedAt", System.currentTimeMillis())
                     addProperty("readOnly", true); addProperty("ownershipVerified", false)
@@ -41,6 +53,14 @@ class NameDirectoryPublicReadTest {
                 // An empty owner-node index is the reproduced provider limitation, not fabricated data.
                 assertTrue(names.keys.all { it in expected })
             }
-        } finally { File(folder, "readiness.json").writeText(observations.toString()) }
+        } finally {
+            File(folder, "readiness.json").writeText(observations.toString())
+            File(folder, "last-stage.json").writeText(JsonObject().apply {
+                addProperty("backend", activeBackend?.id)
+                addProperty("stage", stage)
+                addProperty("readOnly", true)
+                addProperty("elapsedMs", android.os.SystemClock.elapsedRealtime() - started)
+            }.toString())
+        }
     }
 }

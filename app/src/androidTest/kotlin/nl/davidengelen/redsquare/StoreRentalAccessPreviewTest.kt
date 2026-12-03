@@ -58,10 +58,25 @@ class StoreRentalAccessPreviewTest {
                 assertEquals(reads, provider.reads)
                 provider.time = OwnedStoreRentalFixture.Time.AFTER; provider.available = false
                 val saveAs = ui.onNode(hasText("Save as…") and hasClickAction())
-                saveAs.performScrollTo().assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
-                // In a narrow viewport the confirmation can push the export
-                // button offscreen. Observe both in the same visit to Vault.
-                ui.waitUntil(15_000) { ui.onNodeWithText("File saved").isDisplayed() }
+                val pickerAction = android.content.Intent.ACTION_CREATE_DOCUMENT
+                val gesturesBefore = androidx.test.espresso.intent.Intents.getIntents().count { it.action == pickerAction }
+                var target: androidx.compose.ui.geometry.Rect? = null
+                withFailureCapture({
+                    val received = androidx.test.espresso.intent.Intents.getIntents().count { it.action == pickerAction }
+                    val available = context.contentResolver.openInputStream(destination)?.use { it.read(ByteArray(128)) }
+                    File(scene.evidence, "rental-export-observation.json").writeText(com.google.gson.JsonObject().apply {
+                        addProperty("pickerRequestsBefore", gesturesBefore)
+                        addProperty("pickerRequestsAtFailure", received)
+                        addProperty("storedBytesObserved", available)
+                        addProperty("initialTouchBounds", target?.toString())
+                    }.toString())
+                }) {
+                    saveAs.performScrollTo().assertIsDisplayed().assertIsEnabled()
+                    target = saveAs.fetchSemanticsNode().touchBoundsInRoot
+                    saveAs.performTouchInput { click() }
+                    // The pinned confirmation can move the export button offscreen.
+                    ui.waitUntil(15_000) { ui.onNodeWithText("File saved").isDisplayed() }
+                }
                 androidx.test.espresso.intent.Intents.intended(
                     androidx.test.espresso.intent.matcher.IntentMatchers.hasAction(android.content.Intent.ACTION_CREATE_DOCUMENT)
                 )
