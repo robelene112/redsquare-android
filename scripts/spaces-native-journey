@@ -978,13 +978,14 @@ try:
                         print(f'V14 recovery {name} diagnostic unavailable: {type(failure).__name__}', file=sys.stderr)
                 raise
             finally:
-                original_failure = sys.exception()
+                original_failure = sys.exc_info()[1]
                 try:
                     backup = adb('exec-out', 'run-as', pkg, 'tar', '-C', 'cache', '-cf', '-',
-                                 'protected-recovery-evidence', check=False, timeout=30)
-                    if backup.returncode == 0:
-                        (evidence / 'V14-recovery-evidence.tar').write_bytes(backup.stdout)
-                except (OSError, subprocess.SubprocessError) as failure:
+                                 'protected-recovery-evidence', timeout=30)
+                    if not backup.stdout:
+                        raise RuntimeError('V14 recovery returned an empty evidence archive')
+                    (evidence / 'V14-recovery-evidence.tar').write_bytes(backup.stdout)
+                except (OSError, RuntimeError, subprocess.SubprocessError) as failure:
                     if original_failure is None:
                         raise
                     print(f'V14 recovery archive unavailable: {type(failure).__name__}', file=sys.stderr)

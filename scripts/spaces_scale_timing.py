@@ -389,11 +389,18 @@ def diagnose_scroll(adb, evidence, package, open_fixture, return_to_fixture, thr
     warm_completed = sum(stage['completedFrames'] for name, stage in stages.items() if re.match(r'warm-\d+-swipe-', name))
     warm_observed = len(measured_warm)
     warm_missed = sum(frame['missedBudget'] for frame in measured_warm)
+    trace = analyse_trace(evidence, stages)
+    foreground_coverage = [stage for stage in trace['stageCoverage'] if stage['stage'].startswith('foreground-')]
+    if (len(foreground_coverage) != len(returns) or trace['lastFrameNs'] is None or
+            trace['lastFrameNs'] < returns[-1]['foregroundNs'] or
+            any(not (0 < stage['knownTokens'] == stage['matchedTokens'] and stage['traceCount'] > 0)
+                for stage in foreground_coverage)):
+        raise RuntimeError('The paired foreground trace does not cover all recorded returns')
     return {
         'coldPids': cold_pids,
         'coldMaximumFrameMsByLaunch': cold_frames,
         'foregroundReturns': returns,
-        'nativeTrace': analyse_trace(evidence, stages),
+        'nativeTrace': trace,
         'warmCompleted': warm_completed,
         'warmObserved': warm_observed,
         'warmMissed': warm_missed,
