@@ -1,9 +1,9 @@
-name: Replay retained Spaces frame trace
+name: Replay Spaces foreground scheduling
 on:
   workflow_dispatch:
     inputs:
       source_ref:
-        description: Completed scale workflow run ID
+        description: Completed paired Spaces diagnostic workflow run ID
         required: true
         type: string
 permissions:
@@ -12,9 +12,14 @@ permissions:
 jobs:
   replay:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
-      - name: Verify the original archive and replay its native frame query
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/spaces-return-scheduling-proof.py
+      - name: Verify the archive and attribute matching Android frame slices
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN: ${{ inputs.source_ref }}
@@ -22,108 +27,55 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
-          PROOF_DIR="$RUNNER_TEMP/scale-proof"
-          TOOL_DIR="$RUNNER_TEMP/scale-tools"
-          mkdir -p "$PROOF_DIR" "$TOOL_DIR" replay
+          PROOF_DIR="$RUNNER_TEMP/return-proof"
+          mkdir -p "$PROOF_DIR" replay
           API="repos/$GITHUB_REPOSITORY/actions"
           gh api "$API/runs/$SOURCE_RUN" > replay/run.json
           gh api "$API/runs/$SOURCE_RUN/artifacts" > replay/artifacts.json
+          jq -e '.conclusion == "success"' replay/run.json
           ARTIFACT_ID="$(jq -er '[.artifacts[] | select(.name == "android-native-proof")][0].id' replay/artifacts.json)"
           ARCHIVE_SHA="$(jq -er '[.artifacts[] | select(.name == "android-native-proof")][0].digest | sub("^sha256:"; "")' replay/artifacts.json)"
-          printf '%s  %s\n' "$ARCHIVE_SHA" "$PROOF_DIR/native.zip" > replay/archive.sha256
-          gh api "$API/artifacts/$ARTIFACT_ID/zip" > "$PROOF_DIR/native.zip"
-          sha256sum -c replay/archive.sha256
-          python3 - "$PROOF_DIR" <<'PYTHON'
-          import hashlib
+          ARCHIVE="$PROOF_DIR/$SOURCE_RUN-scheduler-pair.zip"
+          gh api "$API/artifacts/$ARTIFACT_ID/zip" > "$ARCHIVE"
+          printf '%s  %s\n' "$ARCHIVE_SHA" "$ARCHIVE" | sha256sum -c
+          curl --fail --location --retry 3 https://github.com/google/perfetto/releases/download/v59.1/linux-amd64.zip -o "$PROOF_DIR/perfetto.zip"
+          printf '%s  %s\n' 7deb8c2572c6ae7ec80cd719d388041079827b0c44a1659694d5d88faa4f501e "$PROOF_DIR/perfetto.zip" | sha256sum -c
+          unzip -q "$PROOF_DIR/perfetto.zip" -d "$PROOF_DIR"
+          chmod u+x "$PROOF_DIR/perfetto-v59.1/trace_processor_shell"
+          python3 - "$PROOF_DIR" "$SOURCE_RUN" <<'PYTHON'
           import json
           from pathlib import Path
-          import shutil
           import sys
           from zipfile import ZipFile
-          root = Path(sys.argv[1])
-          prefix = '.scratch/device-evidence/api-37.0/spaces-scale/'
-          with ZipFile(root / 'native.zip') as archive:
-              run = json.loads(Path('replay/run.json').read_text())
-              assert archive.read('.scratch/proof-source.txt').decode().strip() == run['head_sha']
-              assert archive.read('.scratch/proof-workflow.txt').decode().strip() == run['head_sha']
-              for name in ('native-scale.pftrace', 'perfetto-validation.sql', 'timing.json'):
-                  with archive.open(prefix + name) as source, (root / name).open('wb') as out:
-                      shutil.copyfileobj(source, out, 1024 * 1024)
-                  with (root / name).open('rb') as binary:
-                      print(f"{hashlib.file_digest(binary, 'sha256').hexdigest()}  {name}")
+
+          root, run = Path(sys.argv[1]), sys.argv[2]
+          runtime = '.scratch/device-evidence/api-37.0/'
+          prefix = runtime + 'spaces-scale-diagnostic/'
+          with ZipFile(root / f'{run}-scheduler-pair.zip') as archive:
+              assert archive.testzip() is None
+              origin = json.loads(Path('replay/run.json').read_text())
+              for name in ('proof-source.txt', 'proof-workflow.txt'):
+                  assert archive.read('.scratch/' + name).decode().strip() == origin['head_sha']
+              order = archive.read(prefix + 'installation-order.txt').decode().splitlines()
+              assert order == ['reference', 'current', 'current-repeat', 'reference-repeat']
+              arms = {}
+              for label in order:
+                  member = prefix + label + '/'
+                  data = json.loads(archive.read(member + 'diagnostic.json'))
+                  assert not data['qualifiesForTimedRuns']
+                  assert b'sched/sched_switch' in archive.read(member + 'perfetto-config.pbtxt')
+                  observed = data['diagnostic']
+                  assert len(observed['foregroundReturns']) == 12
+                  arms[label] = {'source':data['source'], 'pids':observed['coldPids'], 'frames':observed['foregroundReturns']}
+              witness = json.dumps({'source':origin['head_sha'], 'run':run, 'arms':arms}, indent=2) + '\n'
+              (root / f'{run}-pair-witness.json').write_text(witness)
+              Path('replay/witness.json').write_text(witness)
           PYTHON
-          curl --fail --location --retry 3 https://github.com/google/perfetto/releases/download/v59.1/linux-amd64.zip -o "$TOOL_DIR/perfetto.zip"
-          printf '%s  %s\n' '7deb8c2572c6ae7ec80cd719d388041079827b0c44a1659694d5d88faa4f501e' "$TOOL_DIR/perfetto.zip" | sha256sum -c
-          unzip -q "$TOOL_DIR/perfetto.zip" -d "$TOOL_DIR"
-          python3 - "$PROOF_DIR" <<'PYTHON'
-          from pathlib import Path
-          import sys
-          query = Path(sys.argv[1]) / 'perfetto-validation.sql'
-          original = query.read_text()
-          last = ') AS BLOB)) AS result'
-          assert original.count(last) == 1
-          extra = '''
-            , 'heapMalformedProcesses', (SELECT json_group_array(json_object(
-                'upid', s.idx, 'pid', p.pid, 'name', p.name, 'isMeasuredApp', p.upid IN app,
-                'discardedSamples', s.value,
-                'retainedAppAllocationRows', (SELECT count(*) FROM heap_profile_allocation WHERE upid = p.upid),
-                'retainedAppProfileCount', (SELECT count(DISTINCT ts) FROM heap_profile_allocation WHERE upid = p.upid)))
-              FROM stats s LEFT JOIN process p ON p.upid = s.idx
-              WHERE s.name = 'heapprofd_malformed_packet' AND s.value > 0)
-            , 'longestAppFrames', (SELECT json_group_array(json_object(
-                'token', f.surface_frame_token, 'startNs', f.ts, 'expectedNs', f.expected,
-                'durationMs', max(f.dur, f.ts+f.dur-coalesce(f.expected,f.ts))/1e6,
-                'layer', f.layer_name,
-                'compositorSlices', (SELECT json_group_array(json_object(
-                    'process', span.process, 'thread', span.thread, 'name', span.name,
-                    'startNs', span.ts, 'durationMs', span.dur/1e6))
-                  FROM (SELECT p.name AS process, tr.name AS thread,s.name,s.ts,s.dur
-                    FROM slice s JOIN thread_track tt ON tt.id=s.track_id
-                    JOIN thread tr ON tr.utid=tt.utid JOIN process p ON p.upid=tr.upid
-                    WHERE ((p.name GLOB '*surfaceflinger*') OR
-                           (tr.upid=f.upid AND tr.is_main_thread IS NOT 1 AND tr.name GLOB '*Render*'))
-                      AND s.ts < f.ts+f.dur AND s.ts+s.dur > coalesce(f.expected,f.ts)
-                      AND s.dur>6000000 ORDER BY s.dur DESC LIMIT 25) span),
-                'threadSlices', (SELECT json_group_array(json_object(
-                    'thread', span.thread, 'name', span.name, 'startNs', span.ts, 'durationMs', span.dur/1e6))
-                  FROM (SELECT tr.name AS thread,s.name,s.ts,s.dur
-                    FROM slice s JOIN thread_track tt ON tt.id=s.track_id
-                    JOIN thread tr ON tr.utid=tt.utid
-                    WHERE tr.upid=f.upid AND (tr.is_main_thread=1 OR tr.name='RenderThread')
-                      AND s.ts < f.ts+f.dur AND s.ts+s.dur > coalesce(f.expected,f.ts)
-                      AND s.dur>6000000 ORDER BY s.dur DESC LIMIT 20) span)))
-              FROM (SELECT * FROM frames
-                 ORDER BY max(dur,ts+dur-coalesce(expected,ts)) DESC LIMIT 5) f)
-          '''
-          query.write_text(original.replace(last, extra + last))
-          PYTHON
-          TRACE_PROCESSOR="$(find "$TOOL_DIR" -type f -name trace_processor_shell -print -quit)"
-          test -n "$TRACE_PROCESSOR"
-          chmod u+x "$TRACE_PROCESSOR"
-          "$TRACE_PROCESSOR" --quiet --no-agent --no-ftrace-raw query -f "$PROOF_DIR/perfetto-validation.sql" "$PROOF_DIR/native-scale.pftrace" > replay/replayed.csv 2> replay/replayed.log
-          python3 - "$PROOF_DIR" <<'PYTHON'
-          import csv
-          import json
-          from pathlib import Path
-          import sys
-          root = Path(sys.argv[1])
-          timing = json.loads((root / 'timing.json').read_text())
-          with Path('replay/replayed.csv').open() as report:
-              row, = csv.DictReader(report)
-          native = json.loads(bytes.fromhex(row['result']))
-          malformed = native.pop('heapMalformedProcesses')
-          longest = native.pop('longestAppFrames')
-          Path('replay/longest-app-frames.json').write_text(json.dumps(longest, indent=2) + '\n')
-          Path('replay/malformed-heap-context.json').write_text(json.dumps(malformed, indent=2) + '\n')
-          print('Malformed heap sample attribution:', json.dumps(malformed))
-          assert native == timing['nativeTrace']
-          print(json.dumps({key: value for key, value in native.items() if key != 'stageCoverage'}, indent=2))
-          Path('replay/replayed.json').write_text(json.dumps(native, indent=2) + '\n')
-          PYTHON
+          python3 scripts/spaces-return-scheduling-proof.py "$PROOF_DIR" "$SOURCE_RUN" > replay/thread-scheduling.json
       - name: Retain the independent result
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: replayed-spaces-trace
+          name: replayed-spaces-foreground-scheduling
           path: replay/
           retention-days: 14
