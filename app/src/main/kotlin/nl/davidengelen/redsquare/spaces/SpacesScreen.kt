@@ -870,8 +870,6 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         // These fixed-size row controls can share the vector painter's draw cache.
                         val actionsIcon = painterResource(R.drawable.ic_more)
                         val reactionIcon = painterResource(R.drawable.ic_reaction_add)
-                        val replyIcon = painterResource(R.drawable.ic_chat)
-                        val replyLabel = stringResource(R.string.spaces_reply_in_thread)
                         if (state.messages.isEmpty() && !state.contentLoaded) Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().padding(AppSpacing.screen), contentAlignment = Alignment.Center) {
                             if (refreshing.value) CircularProgressIndicator(Modifier.size(28.dp))
                             else Text(stringResource(R.string.spaces_history_not_loaded), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -890,7 +888,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 val accepted = !message.pending && !message.rejected && !message.cancelled
                                 val own = message.author == account.ownerKey
                                 val showBody = message.id == bodyToReveal
-                                MessageRow(message, canRestoreDraft, rowTextStyles, actionsIcon, reactionIcon, replyIcon, replyLabel,
+                                MessageRow(message, canRestoreDraft, rowTextStyles, actionsIcon, reactionIcon,
                                     bodyModifier = if (showBody) Modifier.bringIntoViewRequester(messageBody) else Modifier,
                                     restore = { account.restoreUnsentDraft(message.id) },
                                     reply = if (accepted && !inThread && (!message.deleted || message.replyCount > 0))
@@ -1413,7 +1411,7 @@ private class MessageRowTextStyles(val author: TextStyle, val time: TextStyle, p
 }
 
 @Composable private fun MessageRow(message: SpaceClient.Message, canRestore: Boolean, textStyles: MessageRowTextStyles,
-    actionsIcon: Painter, reactionIcon: Painter, replyIcon: Painter, replyLabel: String, bodyModifier: Modifier, restore: () -> Unit,
+    actionsIcon: Painter, reactionIcon: Painter, bodyModifier: Modifier, restore: () -> Unit,
     reply: (() -> Unit)?, canEdit: Boolean, canRemove: Boolean, canReport: Boolean, canCopyLink: Boolean, canCancel: Boolean, openOverlay: (MessageOverlay) -> Unit,
     cancelChange: ((String, (Boolean) -> Unit) -> Unit)?, react: ((String) -> Unit)?, savingReaction: String?, working: Boolean) {
     val savedEdit = message.change?.takeIf { it.kind == SpaceClient.MessageChangeKind.EDIT }?.text
@@ -1471,9 +1469,9 @@ private class MessageRowTextStyles(val author: TextStyle, val time: TextStyle, p
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (message.deleted) {
-                if (reply != null) ThreadReplyButton(message.replyCount, replyIcon, replyLabel, reply)
+                if (reply != null) ThreadReplyButton(message.replyCount, reply)
             } else if (reply != null || react != null || message.reactions.isNotEmpty() || message.reactionsHaveMore)
-                MessageReactions(message, reactionIcon, replyIcon, replyLabel, react, savingReaction, reply,
+                MessageReactions(message, reactionIcon, react, savingReaction, reply,
                     openPicker = { openOverlay(MessageOverlay.REACTION_PICKER) }, openDetails = { openOverlay(MessageOverlay.REACTIONS) })
             if (canCancel) TextButton(onClick = { openOverlay(MessageOverlay.CANCEL) }, enabled = !working,
                 modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.spaces_cancel_send)) }
@@ -1726,7 +1724,7 @@ private fun pinChangeLabel(change: SpaceClient.PinChange): Int = when {
 
 private val spaceReactionChoices = listOf("👍", "❤️", "🔥", "🎉", "🚀", "😂", "🤔", "👀")
 
-@Composable private fun MessageReactions(message: SpaceClient.Message, reactionIcon: Painter, replyIcon: Painter, replyLabel: String,
+@Composable private fun MessageReactions(message: SpaceClient.Message, reactionIcon: Painter,
     react: ((String) -> Unit)?, savingReaction: String?, reply: (() -> Unit)?,
     openPicker: () -> Unit, openDetails: () -> Unit) {
     if (nl.davidengelen.redsquare.BuildConfig.SPACES_SCALE_FIXTURE) {
@@ -1763,7 +1761,7 @@ private val spaceReactionChoices = listOf("👍", "❤️", "🔥", "🎉", "�
                 } else FrameIconButton(reactionIcon, stringResource(R.string.spaces_add_reaction),
                     enabled = savingReaction == null, onClick = openPicker)
             }
-            if (reply != null) ThreadReplyButton(message.replyCount, replyIcon, replyLabel, reply)
+            if (reply != null) ThreadReplyButton(message.replyCount, reply)
             if (hasMore) TextButton(onClick = openDetails,
                 modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.spaces_all_reactions)) }
         },
@@ -1814,11 +1812,11 @@ private val ReactionFooterMeasure = MeasurePolicy { measurables, constraints ->
     }
 }
 
-@Composable private fun ThreadReplyButton(count: Long, icon: Painter, emptyLabel: String, reply: () -> Unit) {
+@Composable private fun ThreadReplyButton(count: Long, reply: () -> Unit) {
     TextButton(onClick = reply, modifier = Modifier.heightIn(min = 48.dp)) {
-        Icon(icon, null, Modifier.size(18.dp))
+        Icon(painterResource(R.drawable.ic_chat), null, Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(if (count == 0L) emptyLabel
+        Text(if (count == 0L) stringResource(R.string.spaces_reply_in_thread)
             else pluralStringResource(R.plurals.social_reply_count, count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), count))
     }
 }
