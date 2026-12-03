@@ -439,7 +439,14 @@ def measure(adb, evidence, package, endpoint, endpoints, manifest, contract, ref
         return view(name, lambda nodes: next((n for n in nodes if expected_text in label(n)), None))
 
     hot = f"record {manifest['hotChannelMessages']}."
-    (evidence / 'display.txt').write_text(shell('dumpsys', 'display'))
+    display = shell('dumpsys', 'display')
+    (evidence / 'display.txt').write_text(display)
+    refresh_rates = re.findall(r'^\s*mActiveRenderFrameRate=([\d.]+)\s*$', display, re.M)
+    if len(refresh_rates) != 1 or float(refresh_rates[0]) <= 0:
+        raise RuntimeError('The active Android display refresh rate could not be verified')
+    refresh_hz = float(refresh_rates[0])
+    if reference is not None and reference['activeDisplayRefreshHz'] != refresh_hz:
+        raise RuntimeError('The active display refresh rate differs from the measured reference')
     (evidence / 'device-width.txt').write_text(shell('wm', 'size'))
     (evidence / 'device-density.txt').write_text(shell('wm', 'density'))
 
@@ -789,6 +796,7 @@ file_write_period_ms: 5000
         missed_upper_bound = min(1, (missed_frames + missing_warm) / warm_total)
         taps = percentile(feedback, thresholds['reportPercentiles'])
         result = {
+            'activeDisplayRefreshHz': refresh_hz,
             'reactionFeedbackFrameMs': taps,
             'reactionCommittedFrameMs': percentile(durable_reactions, thresholds['reportPercentiles']),
             'warmFrameDurationMs': percentile(durations, thresholds['reportPercentiles']),
@@ -846,6 +854,8 @@ file_write_period_ms: 5000
     result['thresholdsPassed'] = result['sampleThresholdsPassed'] and result['evidenceComplete'] and (
         summary['maximumFrameMs'] < thresholds['noFrameAtOrAboveMs'])
     (evidence / 'timing.json').write_text(json.dumps(result, indent=2) + '\n')
+    if not result['evidenceComplete']:
+        raise RuntimeError('The native timing evidence is incomplete')
     if not result['thresholdsPassed']:
-        raise RuntimeError('The native evidence is incomplete or exceeds the frozen thresholds')
+        raise RuntimeError('The native timing exceeds the frozen thresholds')
     return result

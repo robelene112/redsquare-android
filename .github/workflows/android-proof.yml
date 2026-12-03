@@ -475,6 +475,7 @@ jobs:
             .scratch/proof-private-management.txt
             .scratch/proof-private-management-case.txt
             .scratch/proof-runner.txt
+            .scratch/proof-maven-central.txt
             .scratch/device-evidence/
             core/build/reports/tests/
             core/build/test-results/test/
