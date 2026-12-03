@@ -8,8 +8,11 @@ import nl.davidengelen.redsquare.saito.TalkMode
 import nl.davidengelen.redsquare.saito.TalkRoom
 import nl.davidengelen.redsquare.saito.TalkLink
 import android.os.Bundle
+import android.os.Handler
 import android.content.Intent
 import android.net.Uri
+import android.view.FrameMetrics
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +53,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -197,6 +201,29 @@ class MainActivity : ComponentActivity() {
     }
 
     @OptIn(ExperimentalLayoutApi::class)
+    private suspend fun awaitRenderedSpacesFrame(): Boolean {
+        val targetWindow = window
+        val startedAt = System.nanoTime()
+        val rendered = CompletableDeferred<Long>()
+        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+            val intendedVsync = metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
+            val duration = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+            if (intendedVsync > 0 && duration > 0 && duration >= startedAt - intendedVsync) {
+                rendered.complete(intendedVsync + duration)
+            }
+        }
+        targetWindow.addOnFrameMetricsAvailableListener(listener, Handler(mainLooper))
+        return try {
+            val completedAt = withTimeoutOrNull(1_000) { rendered.await() } ?: return false
+            if (BuildConfig.SPACES_SCALE_FIXTURE) {
+                android.util.Log.i("SpacesScaleProof", "foreground-rendered completedUptimeNs=$completedAt callbackUptimeNs=${System.nanoTime()}")
+            }
+            true
+        } finally {
+            targetWindow.removeOnFrameMetricsAvailableListener(listener)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) incomingVaultFiles.receive(this, intent)
@@ -344,17 +371,10 @@ class MainActivity : ComponentActivity() {
                     account?.visible(active) {
                         withContext(Dispatchers.Main.immediate) {
                             val view = window.decorView
-                            val observer = view.viewTreeObserver.takeIf {
-                                !usernameOpen && !openingInitialSpace && view.isAttachedToWindow && view.isHardwareAccelerated && it.isAlive
-                            } ?: return@withContext false
-                            val frame = nl.davidengelen.redsquare.ui.FirstContentFrame()
-                            frame.submit(observer)
-                            try {
-                                withTimeoutOrNull(1_000) {
-                                    frame.submitted.await()
-                                    true
-                                } ?: false
-                            } finally { frame.dispose() }
+                            if (usernameOpen || openingInitialSpace || !view.isAttachedToWindow || !view.isHardwareAccelerated) {
+                                return@withContext false
+                            }
+                            awaitRenderedSpacesFrame()
                         }
                     }
                 }
