@@ -10,11 +10,13 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
 import java.nio.file.Files
+import java.security.KeyStore
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import nl.davidengelen.redsquare.registry.DirectoryNameStore
@@ -49,16 +51,31 @@ class NameDirectoryRecoveryTest {
         val second = SaitoWallet.create().publicKey
         val other = SaitoWallet.create().publicKey
         val snapshots = mutableListOf<RegistryBrowserLabels>()
-        val peerFixture = browserCachePeer(first to "CachedAlice@saito", second to "CachedBob@saito", other to "Other@saito")
+        val peerFixture = browserCachePeer(first to "CachedAlice@saito", second to "CachedBob@saito", other to "Other@saito",
+            live = { JsonObject().apply { addProperty(first, "RefreshedAlice@saito") }.toString() })
         peerFixture.start().use { server ->
             SaitoPeer(SaitoWallet.create(), "ws://127.0.0.1:${server.port}/wsopen").use { peer ->
                 val lookup = RegistryLookup(peer, SaitoRegistry.REGISTRAR)
                 val cache = RegistryBrowserCache()
                 withTimeout(6_000) {
-                    val both = async { lookup.authorHints(listOf(first, second), cache, onBrowser = { snapshots.add(it) }) }
-                    val one = async { lookup.authorHints(listOf(first), cache, onBrowser = { snapshots.add(it) }) }
-                    assertEquals(mapOf(first to "CachedAlice@saito", second to "CachedBob@saito"), both.await())
-                    assertEquals(mapOf(first to "CachedAlice@saito"), one.await())
+                    val bothKnown = CompletableDeferred<Map<String, String>>()
+                    val oneKnown = CompletableDeferred<Map<String, String>>()
+                    val both = launch {
+                        lookup.authorHints(listOf(first, second), cache, onBrowser = { snapshots.add(it); bothKnown.complete(it.names) })
+                    }
+                    val one = launch {
+                        lookup.authorHints(listOf(first), cache, onBrowser = { snapshots.add(it); oneKnown.complete(it.names) })
+                    }
+                    try {
+                        assertEquals(mapOf(first to "CachedAlice@saito", second to "CachedBob@saito"), bothKnown.await())
+                        assertEquals(mapOf(first to "CachedAlice@saito"), oneKnown.await())
+                    } finally {
+                        both.cancelAndJoin()
+                        one.cancelAndJoin()
+                    }
+                    peerFixture.withholdRegistryReply = null
+                    val refreshed = lookup.authorHints(listOf(first), cache)
+                    assertEquals(mapOf(first to "RefreshedAlice@saito"), refreshed)
                 }
             }
             assertEquals(1, peerFixture.registryQueries.count { it.get("request").asString == "cached keys" })
@@ -93,34 +110,46 @@ class NameDirectoryRecoveryTest {
         }
     }
 
-    private fun assertSnapshotDoesNotReplacePersistedLiveLabel(first: String, second: String, snapshot: RegistryBrowserLabels) {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val scratch = Files.createTempDirectory(context.cacheDir.toPath(), "registry-label-order").toFile()
-        val isolated = object : ContextWrapper(context) { override fun getNoBackupFilesDir(): File = scratch }
-        val origin = IdentityNameOrigin.DIRECTORY
-        val owner = SaitoWallet.create().publicKey
-        fun store() = DirectoryNameStore(isolated, owner, SaitoBackend.OWNER, SaitoRegistry.REGISTRAR,
-            SaitoBackend.OFFICIAL.peerUrl, origin)
-        var primary: Throwable? = null
-        try {
-            val live = DirectoryNameStore.Saved(first, "LiveAlice@saito", origin, snapshot.checkedAt - 1)
-            store().save(listOf(live))
-            val fallback = snapshot.names.map { (key, name) ->
-                DirectoryNameStore.Saved(key, name, origin, snapshot.checkedAt, browserSnapshot = true)
+    private fun assertSnapshotDoesNotReplacePersistedLiveLabel(first: String, second: String, snapshot: RegistryBrowserLabels) =
+        synchronized(SaitoLocalState.lock) {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val keyAlias = "redsquare.displaynames.v1"
+            val keystore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val hadKey = keystore.containsAlias(keyAlias)
+            val scratch = Files.createTempDirectory(context.cacheDir.toPath(), "registry-label-order").toFile()
+            val isolated = object : ContextWrapper(context) { override fun getNoBackupFilesDir(): File = scratch }
+            val origin = IdentityNameOrigin.DIRECTORY
+            val owner = SaitoWallet.create().publicKey
+            fun store() = DirectoryNameStore(isolated, owner, SaitoBackend.OWNER, SaitoRegistry.REGISTRAR,
+                SaitoBackend.OFFICIAL.peerUrl, origin)
+            var primary: Throwable? = null
+            try {
+                val live = DirectoryNameStore.Saved(first, "LiveAlice@saito", origin, snapshot.checkedAt - 1)
+                store().save(listOf(live))
+                val fallback = snapshot.names.map { (key, name) ->
+                    DirectoryNameStore.Saved(key, name, origin, snapshot.checkedAt, browserSnapshot = true)
+                }
+                store().save(fallback)
+                assertEquals(mapOf(first to live, second to fallback.single { it.key == second }), store().load().associateBy { it.key })
+            } catch (failure: Throwable) { primary = failure; throw failure }
+            finally {
+                cleanupAfterTest(primary, { check(scratch.deleteRecursively()) }, {
+                    if (!hadKey) keystore.deleteEntry(keyAlias)
+                    check(keystore.containsAlias(keyAlias) == hadKey)
+                })
             }
-            store().save(fallback)
-            assertEquals(mapOf(first to live, second to fallback.single { it.key == second }), store().load().associateBy { it.key })
-        } catch (failure: Throwable) { primary = failure; throw failure }
-        finally { cleanupAfterTest(primary, { check(scratch.deleteRecursively()) }) }
-    }
+        }
 
-    private fun browserCachePeer(vararg entries: Pair<String, String>): ControlledFeedPeer {
+    private fun browserCachePeer(vararg entries: Pair<String, String>, live: () -> String = { "{}" }): ControlledFeedPeer {
         return ControlledFeedPeer("[]", registryResponse = { request ->
-            assertEquals("cached keys", request.get("request").asString)
-            JsonObject().apply {
-                addProperty("err", "no response")
-                entries.forEach { (key, name) -> addProperty(key, name) }
-            }.toString()
+            when (request.get("request").asString) {
+                "cached keys" -> JsonObject().apply {
+                    addProperty("err", "no response")
+                    entries.forEach { (key, name) -> addProperty(key, name) }
+                }.toString()
+                "registry query" -> live()
+                else -> error("Unexpected Registry request")
+            }
         }, archiveResponse = { error("A name directory must never receive content requests") }).apply {
             withholdRegistryReply = { it.get("request").asString == "registry query" }
         }

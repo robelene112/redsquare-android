@@ -4,7 +4,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -39,8 +42,22 @@ class NameDirectoryPublicReadTest {
                         SaitoPeer(SaitoWallet.create(), backend.peerUrl).use { peer ->
                             peer.authenticate()
                             stage = "await Registry query callback"
-                            val cache = if (backend == SaitoBackend.OFFICIAL) RegistryBrowserCache() else null
-                            RegistryLookup(peer, SaitoRegistry.REGISTRAR).authorHints(expected.keys, cache)
+                            val lookup = RegistryLookup(peer, SaitoRegistry.REGISTRAR)
+                            if (backend != SaitoBackend.OFFICIAL) return@use lookup.hints(expected.keys)
+                            var browser = emptyMap<String, String>()
+                            var targeted = emptyMap<String, String>()
+                            val displayed = CompletableDeferred<Map<String, String>>()
+                            fun reportCompleteRead() {
+                                val names = browser + targeted
+                                if (names.keys == expected.keys) displayed.complete(names)
+                            }
+                            val read = launch {
+                                val names = lookup.authorHints(expected.keys, RegistryBrowserCache(),
+                                    onBrowser = { browser = it.names; reportCompleteRead() },
+                                    onLive = { targeted = it; reportCompleteRead() })
+                                displayed.complete(names)
+                            }
+                            try { displayed.await() } finally { read.cancelAndJoin() }
                         }
                     }
                 }
