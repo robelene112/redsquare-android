@@ -527,6 +527,8 @@ def measure(adb, evidence, package, endpoint, endpoints, manifest, contract, ref
     feedback = []
     anchor_failures = []
     anchor_windows = []
+    # Terminate at the end of the workload. This backstop also covers slower
+    # hosted emulators that need more than 25 minutes for all lifecycle cycles.
     config = FRAME_TIMELINE_TRACE + '''
 data_sources { config { name: "android.heapprofd" target_buffer: 1 heapprofd_config {
   sampling_interval_bytes: 32768
@@ -534,7 +536,7 @@ data_sources { config { name: "android.heapprofd" target_buffer: 1 heapprofd_con
   process_cmdline: "nl.davidengelen.redsquare.performance"
   continuous_dump_config { dump_interval_ms: 15000 }
 } } }
-duration_ms: 1500000
+duration_ms: 2100000
 write_into_file: true
 file_write_period_ms: 5000
 '''
