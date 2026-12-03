@@ -14,6 +14,47 @@ import org.junit.Test
 class NameDirectoryRecoveryTest {
     @get:Rule val ui = createEmptyComposeRule()
 
+    @Test fun anUnansweredAuthorCannotBlockAnotherAuthorsDirectoryName() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val silent = SaitoWallet.create()
+        val responsive = SaitoWallet.create()
+        val name = "ResponsiveAuthor@saito"
+        val silentRow = postingArchiveRow(SaitoTransaction.create(silent,
+            RedSquarePosts.message("This author's name callback does not arrive"), 1_700_000_010_000L))
+        val responsiveRow = postingArchiveRow(SaitoTransaction.create(responsive,
+            RedSquarePosts.message("This author's name is available"), 1_700_000_000_000L))
+        val directory = ControlledFeedPeer("[]", registryResponse = { criteria ->
+            JsonObject().apply {
+                if (criteria.getAsJsonArray("keys").any { it.asString == responsive.publicKey })
+                    addProperty(responsive.publicKey, name)
+            }.toString()
+        }, archiveResponse = { error("A name directory must never receive content requests") })
+        directory.withholdRegistryReply = { criteria ->
+            criteria.getAsJsonArray("keys").any { it.asString == silent.publicKey }
+        }
+        fun requestedKeys() = directory.registryQueries.map { query ->
+            query.getAsJsonArray("keys").map { it.asString }.toSet()
+        }
+        directory.start().use { server ->
+            withAppFrameFixture("directory-batch-recovery", "name-directory-recovery-evidence",
+                feedRows = "[$silentRow,$responsiveRow]", registryResponse = { "{}" },
+                nameDirectoryPeerUrl = "ws://127.0.0.1:${server.port}/wsopen") {
+                ui.waitUntil(15_000) { ui.onNodeWithText("Later").isDisplayed() }
+                ui.onNodeWithText("Later").performClick()
+                ui.waitUntil(10_000) {
+                    requestedKeys().any { it.containsAll(setOf(silent.publicKey, responsive.publicKey)) }
+                }
+                ui.onNodeWithText("Anon-${responsive.publicKey.take(6)}").assertIsDisplayed()
+                ui.waitUntil(32_000) { ui.onNodeWithText(name).isDisplayed() }
+                ui.onNodeWithText("Anon-${silent.publicKey.take(6)}").assertIsDisplayed()
+                assertTrue("The responsive author must be retried alone", setOf(responsive.publicKey) in requestedKeys())
+                assertTrue(directory.transactions.isEmpty())
+                directory.assertHealthy()
+                captureNativeScreen(File(context.cacheDir, "name-directory-recovery-evidence/name-after-batch-timeout.png"))
+            }
+        }
+    }
+
     @Test fun aTransientDirectoryFailureRecoversWhileTheSamePostRemainsVisible() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

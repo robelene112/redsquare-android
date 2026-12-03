@@ -111,6 +111,7 @@ internal class ControlledFeedPeer(@Volatile var rows: String,
     @Volatile var vaultResponse: ((nl.davidengelen.redsquare.saito.SignedSaitoMessage) -> String)? = null
     val vaultRequests = java.util.concurrent.CopyOnWriteArrayList<nl.davidengelen.redsquare.saito.SignedSaitoMessage>()
     @Volatile var registryFallbackBeforeNamecheck = false
+    @Volatile var withholdRegistryReply: ((com.google.gson.JsonObject) -> Boolean)? = null
     val registryFallbackPairsSent = java.util.concurrent.atomic.AtomicInteger()
     @Volatile var disconnectAfterTransaction = false
     @Volatile var withholdCloseReplies = false
@@ -555,6 +556,7 @@ internal class ControlledFeedPeer(@Volatile var rows: String,
                                 else -> error("Unexpected Registry request")
                             }
                             registryRequests.add(AuthenticatedRegistryQuery(authenticatedKey, criteria.deepCopy()))
+                            if (withholdRegistryReply?.invoke(criteria) == true) return
                             val response = registryResponse?.invoke(criteria) ?:
                                 if (criteria.get("request").asString == "registry query") "{}" else "{\"err\":\"no response\"}"
                             val prefix = byteArrayOf(13) + frame.copyOfRange(1, 5)
