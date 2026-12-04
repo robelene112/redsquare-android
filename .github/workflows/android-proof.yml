@@ -138,9 +138,9 @@ jobs:
       SPACES_CATEGORY_MANAGEMENT: ${{ inputs.spaces_category_management && 'true' || 'false' }}
       SPACES_PRIVATE_MANAGEMENT: ${{ inputs.spaces_private_management && 'true' || 'false' }}
       SPACES_PRIVATE_MANAGEMENT_CASE: ${{ inputs.spaces_private_management_case || 'process' }}
-    # The complete Android 10 Chat partition includes SDK provisioning and
-    # retained native archives. Keep the individual deadlines in emulator-check.
-    timeout-minutes: ${{ (inputs.scope == 'full-android10' && matrix.partition == 'chat') && 150 || (inputs.scope == 'full' || startsWith(inputs.scope, 'full-') || inputs.spaces_scale_full) && 120 || 60 }}
+    # Both full Chat partitions include SDK provisioning and retained native
+    # archives. Individual deadlines remain in emulator-check.
+    timeout-minutes: ${{ ((inputs.scope == 'full-android10' || inputs.scope == 'full-android17') && matrix.partition == 'chat') && 150 || (inputs.scope == 'full' || startsWith(inputs.scope, 'full-') || inputs.spaces_scale_full) && 120 || 60 }}
     steps:
       - name: Qualify paired Spaces diagnostics
         if: startsWith(inputs.source_ref, 'paired:')
