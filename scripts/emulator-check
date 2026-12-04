@@ -67,7 +67,20 @@ fi
 graphics_args=(-gpu swiftshader_indirect -feature -Vulkan)
 if [[ "${SPACES_SCALE_SMOKE:-false}" == true || "${SPACES_SCALE_FULL:-false}" == true ]]; then
     . /etc/os-release
-    [[ "$TEST_DEVICE_API" == 37.0 && "$acceleration" == on && "$VERSION_ID" == 24.04 && "$host_cores" == 4 ]] || {
+    # This branch can record prospective evidence on the alternate host. The
+    # release-eligibility path keeps its original Ubuntu 24.04 requirement.
+    if [[ "$VERSION_ID" == 22.04 && "${SPACES_SCALE_FULL:-false}" == true &&
+          "${SPACES_RECORD_SCALE_REFERENCE:-false}" == true ]]; then
+        {
+            printf 'host_image=%s\nhost_kernel=%s\n' "${ImageVersion:-unknown}" "$(uname -r)"
+            awk -F ': *' '/^model name[[:space:]]*:/ { print "host_cpu=" $2; exit }' /proc/cpuinfo
+        } > "$evidence/spaces-prospective-reference-host.txt"
+    else
+        [[ "$VERSION_ID" == 24.04 ]] || {
+            echo 'Spaces timing requires the Ubuntu 24.04 reference outside prospective recording' >&2; exit 2;
+        }
+    fi
+    [[ "$TEST_DEVICE_API" == 37.0 && "$acceleration" == on && "$host_cores" == 4 ]] || {
         echo 'Spaces timing requires the four-core Ubuntu 24.04 KVM reference' >&2; exit 2;
     }
     test_cores=3
@@ -438,14 +451,19 @@ verify_group_chat_native() {
             verify_fileshare_archive "$stream" "$capture_token" >> "$adb_log" 2>&1 && mv -- "$stream" "$archive" || capture_exit=$?
         fi
         printf 'captureExit=%s\ntimeoutSeconds=30\n' "$capture_exit" >> "$capture_log"
-        [[ "$capture_exit" == 0 ]] || return "$capture_exit"
     else
         timeout 30 adb -s "$serial" exec-out run-as nl.davidengelen.redsquare.dev tar -C cache -cf - "$capture" \
             > "$archive" || capture_exit=$?
         printf 'captureExit=%s\ntimeoutSeconds=30\n' "$capture_exit" > "$capture_log"
     fi
-    [[ "$native_passed" == true ]] && return 0
-    return 1
+    if [[ "$native_passed" != true ]]; then
+        [[ "$native_exit" == 0 ]] && return 1
+        return "$native_exit"
+    fi
+    if [[ "$capture" == fileshare-evidence ]]; then
+        return "$capture_exit"
+    fi
+    return 0
 }
 if [[ "${TEST_SCOPE:-full}" == spaces-journey* && "$TEST_SCOPE" != spaces-journey-talkback* ]]; then
     journey_options=()

@@ -102,7 +102,7 @@ def capture_trace(adb, evidence, config, wait_for_duration=False):
     try:
         yield
     finally:
-        original_failure = sys.exception()
+        original_failure = sys.exc_info()[1]
         try:
             if not wait_for_duration or original_failure is not None:
                 subprocess.run(['adb', 'shell', 'kill', '-INT', pid], check=False, timeout=10)
@@ -297,8 +297,8 @@ def sample_hwui_frames(shell, evidence, package, name, ceiling, allow_empty=Fals
         time.sleep(.15)
 
 
-def diagnose_scroll(adb, evidence, package, open_fixture, thresholds):
-    """Measure the native cold route and a short scroll series on one owned device."""
+def diagnose_scroll(adb, evidence, package, open_fixture, return_to_fixture, thresholds):
+    """Compare cold opens, warm scrolls and foreground returns on one owned device."""
     def shell(*parts):
         return adb('shell', shlex.join(parts)).decode()
 
@@ -321,7 +321,9 @@ def diagnose_scroll(adb, evidence, package, open_fixture, thresholds):
 
     cold_pids = []
     cold_frames = []
-    config = FRAME_TIMELINE_TRACE + 'duration_ms: 180000\nwrite_into_file: true\nfile_write_period_ms: 5000\n'
+    returns = []
+    trace_write_period_ms = 5_000
+    config = FRAME_TIMELINE_TRACE + f'duration_ms: 360000\nwrite_into_file: true\nfile_write_period_ms: {trace_write_period_ms}\n'
     with capture_trace(adb, evidence, config):
         for trial in range(1, 4):
             name = f'cold-{trial}'
@@ -358,12 +360,53 @@ def diagnose_scroll(adb, evidence, package, open_fixture, thresholds):
         if int(shell('pidof', package)) != cold_pids[-1]:
             raise RuntimeError('The warm series was interrupted by a process restart')
 
+        for trial in range(1, 13):
+            name = f'foreground-{trial:02}'
+            hot = trial % 2 == 1
+            seconds, hundredths = shell('cat', '/proc/uptime').split()[0].split('.')
+            background_after = int(seconds) * 10**9 + int(hundredths.ljust(9, '0'))
+            shell('input', 'keyevent', 'KEYCODE_HOME')
+            deadline = time.monotonic() + 12
+            while True:
+                log = adb('logcat', '-d', '-s', f'{TAG}:I', '*:S', timeout=15).decode()
+                idle = [int(value) for value in re.findall(r'\bidle (\d+) ', log) if int(value) > background_after]
+                if idle:
+                    previous_idle = idle[-1]
+                    break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f'{name} did not stop polling in the background')
+                time.sleep(.15)
+            reset_frames()
+            return_to_fixture(name, hot)
+            log = adb('logcat', '-d', '-s', f'{TAG}:I', '*:S', timeout=15).decode()
+            foreground = [int(value) for value in re.findall(r'\bforeground (\d+) true true ', log)
+                          if int(value) > previous_idle]
+            if len(foreground) != 1 or int(shell('pidof', package)) != cold_pids[-1]:
+                raise RuntimeError(f'{name} did not return to the same process and restart polling once')
+            frames = observe(name)
+            returns.append({'trial': trial, 'hot': hot, 'idleNs': previous_idle, 'foregroundNs': foreground[0],
+                            'maximumFrameworkFrameMs': max(frame['durationMs'] for frame in frames)})
+        (evidence / 'foreground-returns.json').write_text(json.dumps(returns, indent=2) + '\n')
+        # A known frame from the last return can reach HWUI before the tracing
+        # producer has written it. Keep the trace open for one writer period.
+        time.sleep(trace_write_period_ms / 1000)
+
     warm_completed = sum(stage['completedFrames'] for name, stage in stages.items() if re.match(r'warm-\d+-swipe-', name))
     warm_observed = len(measured_warm)
     warm_missed = sum(frame['missedBudget'] for frame in measured_warm)
+    trace = analyse_trace(evidence, stages)
+    foreground_coverage = [stage for stage in trace['stageCoverage'] if stage['stage'].startswith('foreground-')]
+    if (len(foreground_coverage) != len(returns) or trace['lastFrameNs'] is None or
+            trace['lastFrameNs'] < returns[-1]['foregroundNs'] or
+            any(not (0 < stage['knownTokens'] == stage['matchedTokens'] and stage['traceCount'] > 0)
+                for stage in foreground_coverage)):
+        raise RuntimeError('The paired foreground trace does not cover all recorded returns')
     return {
         'coldPids': cold_pids,
         'coldMaximumFrameMsByLaunch': cold_frames,
+        'foregroundReturns': returns,
+        'foregroundHwuiCensusComplete': all(stage['frameworkCount'] == stage['knownTokens'] for stage in foreground_coverage),
+        'nativeTrace': trace,
         'warmCompleted': warm_completed,
         'warmObserved': warm_observed,
         'warmMissed': warm_missed,
@@ -439,7 +482,14 @@ def measure(adb, evidence, package, endpoint, endpoints, manifest, contract, ref
         return view(name, lambda nodes: next((n for n in nodes if expected_text in label(n)), None))
 
     hot = f"record {manifest['hotChannelMessages']}."
-    (evidence / 'display.txt').write_text(shell('dumpsys', 'display'))
+    display = shell('dumpsys', 'display')
+    (evidence / 'display.txt').write_text(display)
+    refresh_rates = re.findall(r'^\s*mActiveRenderFrameRate=([\d.]+)\s*$', display, re.M)
+    if len(refresh_rates) != 1 or float(refresh_rates[0]) <= 0:
+        raise RuntimeError('The active Android display refresh rate could not be verified')
+    refresh_hz = float(refresh_rates[0])
+    if reference is not None and reference['activeDisplayRefreshHz'] != refresh_hz:
+        raise RuntimeError('The active display refresh rate differs from the measured reference')
     (evidence / 'device-width.txt').write_text(shell('wm', 'size'))
     (evidence / 'device-density.txt').write_text(shell('wm', 'density'))
 
@@ -477,6 +527,8 @@ def measure(adb, evidence, package, endpoint, endpoints, manifest, contract, ref
     feedback = []
     anchor_failures = []
     anchor_windows = []
+    # Terminate at the end of the workload. This backstop also covers slower
+    # hosted emulators that need more than 25 minutes for all lifecycle cycles.
     config = FRAME_TIMELINE_TRACE + '''
 data_sources { config { name: "android.heapprofd" target_buffer: 1 heapprofd_config {
   sampling_interval_bytes: 32768
@@ -484,7 +536,7 @@ data_sources { config { name: "android.heapprofd" target_buffer: 1 heapprofd_con
   process_cmdline: "nl.davidengelen.redsquare.performance"
   continuous_dump_config { dump_interval_ms: 15000 }
 } } }
-duration_ms: 1500000
+duration_ms: 2100000
 write_into_file: true
 file_write_period_ms: 5000
 '''
@@ -789,6 +841,7 @@ file_write_period_ms: 5000
         missed_upper_bound = min(1, (missed_frames + missing_warm) / warm_total)
         taps = percentile(feedback, thresholds['reportPercentiles'])
         result = {
+            'activeDisplayRefreshHz': refresh_hz,
             'reactionFeedbackFrameMs': taps,
             'reactionCommittedFrameMs': percentile(durable_reactions, thresholds['reportPercentiles']),
             'warmFrameDurationMs': percentile(durations, thresholds['reportPercentiles']),
@@ -846,6 +899,8 @@ file_write_period_ms: 5000
     result['thresholdsPassed'] = result['sampleThresholdsPassed'] and result['evidenceComplete'] and (
         summary['maximumFrameMs'] < thresholds['noFrameAtOrAboveMs'])
     (evidence / 'timing.json').write_text(json.dumps(result, indent=2) + '\n')
+    if not result['evidenceComplete']:
+        raise RuntimeError('The native timing evidence is incomplete')
     if not result['thresholdsPassed']:
-        raise RuntimeError('The native evidence is incomplete or exceeds the frozen thresholds')
+        raise RuntimeError('The native timing exceeds the frozen thresholds')
     return result
