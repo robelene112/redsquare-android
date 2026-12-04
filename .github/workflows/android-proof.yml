@@ -431,7 +431,9 @@ jobs:
           path: ${{ steps.cache-path.outputs.home }}/.gradle/caches/build-cache-1
           key: ${{ steps.task-cache.outputs.cache-primary-key }}
       - name: Retain dependencies before device tests
-        if: steps.build.outcome == 'success' && steps.dependencies.outputs.cache-hit != 'true'
+        # A prospective recorder only needs the dependencies already present
+        # after its build. A remote cache upload cannot block that measurement.
+        if: steps.build.outcome == 'success' && steps.dependencies.outputs.cache-hit != 'true' && inputs.source_ref != 'record-scale-reference'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ steps.cache-path.outputs.home }}/.gradle/caches
