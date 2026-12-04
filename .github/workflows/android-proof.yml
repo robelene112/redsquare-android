@@ -56,7 +56,7 @@ on:
       runner_os:
         description: Standard x64 runner (alternate pool if the default is queued)
         type: choice
-        options: [ubuntu-24.04, ubuntu-22.04]
+        options: [ubuntu-24.04, ubuntu-22.04, ubuntu-26.04]
         default: ubuntu-24.04
       source_ref:
         description: Exact source override, paired:<commit> / paired:self for diagnostics, or record-scale-reference

@@ -71,7 +71,7 @@ if [[ "${SPACES_SCALE_SMOKE:-false}" == true || "${SPACES_SCALE_FULL:-false}" ==
     # and reference recording still require the frozen Ubuntu 24.04 host.
     host_allowed=false
     if [[ "$VERSION_ID" == 24.04 ]] ||
-        [[ "$VERSION_ID" == 22.04 && "${SPACES_SCALE_SMOKE:-false}" == true &&
+        [[ ( "$VERSION_ID" == 22.04 || "$VERSION_ID" == 26.04 ) && "${SPACES_SCALE_SMOKE:-false}" == true &&
            "${SPACES_SCALE_FULL:-false}" == false && "${SPACES_SCALE_COMPARE:-}" == paired:* ]]; then
         host_allowed=true
     fi
@@ -81,6 +81,12 @@ if [[ "${SPACES_SCALE_SMOKE:-false}" == true || "${SPACES_SCALE_FULL:-false}" ==
     test_cores=3
     test_memory=4096
     graphics_args=(-gpu lavapipe)
+    if [[ "${SPACES_SCALE_COMPARE:-}" == paired:* ]]; then
+        {
+            printf 'host_image=%s\nhost_kernel=%s\n' "${ImageVersion:-unknown}" "$(uname -r)"
+            awk -F ': *' '/^model name[[:space:]]*:/ { print "host_cpu=" $2; exit }' /proc/cpuinfo
+        } > "$evidence/spaces-diagnostic-host.txt"
+    fi
 fi
 printf 'host_cores=%s\nguest_cores=%s\nguest_memory_mb=%s\nacceleration=%s\n' \
     "$host_cores" "$test_cores" "$test_memory" "$acceleration" > "$evidence/emulator-capacity.txt"
