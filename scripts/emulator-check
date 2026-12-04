@@ -67,7 +67,20 @@ fi
 graphics_args=(-gpu swiftshader_indirect -feature -Vulkan)
 if [[ "${SPACES_SCALE_SMOKE:-false}" == true || "${SPACES_SCALE_FULL:-false}" == true ]]; then
     . /etc/os-release
-    [[ "$TEST_DEVICE_API" == 37.0 && "$acceleration" == on && "$VERSION_ID" == 24.04 && "$host_cores" == 4 ]] || {
+    # This branch can record prospective evidence on the alternate host. The
+    # release-eligibility path keeps its original Ubuntu 24.04 requirement.
+    if [[ "$VERSION_ID" == 22.04 && "${SPACES_SCALE_FULL:-false}" == true &&
+          "${SPACES_RECORD_SCALE_REFERENCE:-false}" == true ]]; then
+        {
+            printf 'host_image=%s\nhost_kernel=%s\n' "${ImageVersion:-unknown}" "$(uname -r)"
+            awk -F ': *' '/^model name[[:space:]]*:/ { print "host_cpu=" $2; exit }' /proc/cpuinfo
+        } > "$evidence/spaces-prospective-reference-host.txt"
+    else
+        [[ "$VERSION_ID" == 24.04 ]] || {
+            echo 'Spaces timing requires the Ubuntu 24.04 reference outside prospective recording' >&2; exit 2;
+        }
+    fi
+    [[ "$TEST_DEVICE_API" == 37.0 && "$acceleration" == on && "$host_cores" == 4 ]] || {
         echo 'Spaces timing requires the four-core Ubuntu 24.04 KVM reference' >&2; exit 2;
     }
     test_cores=3
