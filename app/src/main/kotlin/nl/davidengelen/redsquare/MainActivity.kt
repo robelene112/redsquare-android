@@ -168,7 +168,6 @@ class MainActivity : ComponentActivity() {
     private var walletExports: WalletExport? = null
     private var walletImports: WalletImport? = null
     private val lastConfiguration = Configuration()
-    private var spacesOpen = false
     private var resizeRecreationRequested = false
     private val createWalletDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
         walletExports?.documentChosen(it)
@@ -185,8 +184,9 @@ class MainActivity : ComponentActivity() {
         super.onConfigurationChanged(newConfig)
         val resize = changes and (ActivityInfo.CONFIG_ORIENTATION or ActivityInfo.CONFIG_SCREEN_SIZE or
             ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE or ActivityInfo.CONFIG_SCREEN_LAYOUT) != 0
-        val importing = walletImports?.let { it.busy || it.activating || it.needsPassphrase || it.preview != null } == true
-        if (resize && !resizeRecreationRequested && !isFinishing && !spacesOpen && walletExports?.busy != true && !importing) {
+        // The post image picker routes its result to a composer that can be recreated behind it.
+        if (resize && !resizeRecreationRequested && !isFinishing &&
+            (postImagePicker.pickingFor.value != null || postImagePicker.selection != null)) {
             resizeRecreationRequested = true
             recreate()
         }
@@ -305,7 +305,6 @@ class MainActivity : ComponentActivity() {
             val settingsStates = rememberSaveableStateHolder()
             val settingsOverviewScroll = rememberScrollState()
             var module by rememberSaveable { mutableStateOf(AppModule.RED_SQUARE) }
-            SideEffect { spacesOpen = module == AppModule.SPACES }
             var pendingSpaceDestination by rememberSaveable(stateSaver = SpacesLaunchRoutes.PendingDestination.saver) {
                 mutableStateOf<SpacesLaunchRoutes.PendingDestination?>(null)
             }

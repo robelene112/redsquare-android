@@ -36,7 +36,7 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
-        <!-- MainActivity keeps Spaces and active wallet operations in place on resize. -->
+        <!-- Compose applies the new size while MainActivity manages the post image picker's lifecycle. -->
         <activity android:name=".MainActivity" android:exported="true"
             android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout"
             android:launchMode="singleTop" android:windowSoftInputMode="adjustResize">
