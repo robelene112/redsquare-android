@@ -27,9 +27,12 @@ mode = parser.add_mutually_exclusive_group()
 mode.add_argument('--full', action='store_true')
 mode.add_argument('--diagnostic', type=Path, metavar='BUILD_CHECKOUT')
 parser.add_argument('--record-reference', action='store_true')
+parser.add_argument('--diagnostic-heap', action='store_true')
 options = parser.parse_args()
 if options.record_reference and not options.full:
     parser.error('--record-reference requires the complete workload')
+if options.diagnostic_heap and not options.diagnostic:
+    parser.error('--diagnostic-heap requires diagnostic mode')
 evidence = options.evidence.resolve()
 apk = options.apk.resolve()
 full = options.full
@@ -259,7 +262,7 @@ with host_dir as temporary, (evidence / 'host.log').open('wb') as host_log:
                 return re.findall(r'\[status=([a-z-]+)\]', status[1]) if status else []
             summary['artCompilationBefore'] = capture_art_status('before')
             summary['diagnostic'] = diagnose_scroll(adb, evidence, package, open_fixture, return_to_fixture,
-                json.loads(contract.read_text())['thresholds'])
+                json.loads(contract.read_text())['thresholds'], heap_profile=options.diagnostic_heap)
             summary['artCompilationAfter'] = capture_art_status('after')
             (evidence / 'application-logcat.txt').write_bytes(adb('logcat', '-d', '-v', 'threadtime', '-s',
                 'SpacesAccount138:D', 'SpacesScaleProof:I', 'AndroidRuntime:E', '*:S'))

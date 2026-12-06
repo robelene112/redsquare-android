@@ -162,6 +162,10 @@ if [[ "${SPACES_SCALE_SMOKE:-false}" == true || "${SPACES_SCALE_FULL:-false}" ==
         for label in "${order[@]}"; do
             build_root="$repo_dir"
             build_apk="$artifact"
+            heap_args=()
+            if [[ "$SPACES_SCALE_COMPARE" == paired:self && "$label" == current* ]]; then
+                heap_args=(--diagnostic-heap)
+            fi
             if [[ "$label" == reference* ]]; then
                 build_root="$reference"
                 build_apk="$reference/app/build/outputs/apk/performance/app-performance.apk"
@@ -174,7 +178,7 @@ if [[ "${SPACES_SCALE_SMOKE:-false}" == true || "${SPACES_SCALE_FULL:-false}" ==
                 done
             fi
             python3 "$repo_dir/scripts/spaces-scale-check" "$diagnosis/$label" \
-                "$build_apk" --diagnostic "$build_root"
+                "$build_apk" --diagnostic "$build_root" "${heap_args[@]}"
         done
         for label in "${order[@]:1}"; do
             for name in fixture.json device-serial.txt device-size.txt device-density.txt; do
@@ -198,12 +202,16 @@ if sys.argv[2] == 'self':
     assert all(reference[key] == current[key] for key in identity)
 else:
     assert reference['source'] == sys.argv[2] and reference['source'] != current['source']
-for group in groups.values():
+for label, group in groups.items():
     assert reference['device'] == group['device']
     for key in ('databaseSha256', 'authenticatedLocalRows', 'manifestSha256'):
         assert reference['seed'][key] == group['seed'][key]
     assert not group['qualifiesForTimedRuns']
-metrics = ('coldMaximumFrameMsByLaunch', 'warmCompleted', 'warmObserved', 'warmMissed',
+    profiled = sys.argv[2] == 'self' and label.startswith('current')
+    assert group['diagnostic']['heapProfiling'] == profiled
+    profiles = group['diagnostic']['nativeTrace']['allocationProfiles']
+    assert profiles >= 2 if profiled else profiles == 0
+metrics = ('heapProfiling', 'coldMaximumFrameMsByLaunch', 'warmCompleted', 'warmObserved', 'warmMissed',
            'warmMissUpperBound', 'warmDurationMs')
 print(json.dumps({label: {'source': group['source'], **{key: group['diagnostic'][key] for key in metrics}}
                   for label, group in groups.items()}, indent=2))

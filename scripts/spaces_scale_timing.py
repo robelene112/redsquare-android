@@ -38,6 +38,16 @@ data_sources { config { name: "linux.ftrace" target_buffer: 0 ftrace_config {
 '''
 
 
+NATIVE_HEAP_TRACE = '''\
+data_sources { config { name: "android.heapprofd" target_buffer: 1 heapprofd_config {
+  sampling_interval_bytes: 32768
+  shmem_size_bytes: 16777216
+  process_cmdline: "nl.davidengelen.redsquare.performance"
+  continuous_dump_config { dump_interval_ms: 15000 }
+} } }
+'''
+
+
 def anchor_command_args(package, operation, *extras):
     return ('am', 'start', '-W', '--activity-single-top', '-n', f'{package}/nl.davidengelen.redsquare.MainActivity',
             '-a', 'nl.davidengelen.redsquare.performance.OBSERVE_ANCHOR', '--es', 'operation', operation, *extras)
@@ -297,7 +307,7 @@ def sample_hwui_frames(shell, evidence, package, name, ceiling, allow_empty=Fals
         time.sleep(.15)
 
 
-def diagnose_scroll(adb, evidence, package, open_fixture, return_to_fixture, thresholds):
+def diagnose_scroll(adb, evidence, package, open_fixture, return_to_fixture, thresholds, *, heap_profile=False):
     """Compare cold opens, warm scrolls and foreground returns on one owned device."""
     def shell(*parts):
         return adb('shell', shlex.join(parts)).decode()
@@ -323,7 +333,8 @@ def diagnose_scroll(adb, evidence, package, open_fixture, return_to_fixture, thr
     cold_frames = []
     returns = []
     trace_write_period_ms = 5_000
-    config = FRAME_TIMELINE_TRACE + f'duration_ms: 360000\nwrite_into_file: true\nfile_write_period_ms: {trace_write_period_ms}\n'
+    config = FRAME_TIMELINE_TRACE + (NATIVE_HEAP_TRACE if heap_profile else '')
+    config += f'duration_ms: 360000\nwrite_into_file: true\nfile_write_period_ms: {trace_write_period_ms}\n'
     with capture_trace(adb, evidence, config):
         for trial in range(1, 4):
             name = f'cold-{trial}'
@@ -402,6 +413,7 @@ def diagnose_scroll(adb, evidence, package, open_fixture, return_to_fixture, thr
                 for stage in foreground_coverage)):
         raise RuntimeError('The paired foreground trace does not cover all recorded returns')
     return {
+        'heapProfiling': heap_profile,
         'coldPids': cold_pids,
         'coldMaximumFrameMsByLaunch': cold_frames,
         'foregroundReturns': returns,
@@ -529,13 +541,7 @@ def measure(adb, evidence, package, endpoint, endpoints, manifest, contract, ref
     anchor_windows = []
     # Terminate at the end of the workload. This backstop also covers slower
     # hosted emulators that need more than 25 minutes for all lifecycle cycles.
-    config = FRAME_TIMELINE_TRACE + '''
-data_sources { config { name: "android.heapprofd" target_buffer: 1 heapprofd_config {
-  sampling_interval_bytes: 32768
-  shmem_size_bytes: 16777216
-  process_cmdline: "nl.davidengelen.redsquare.performance"
-  continuous_dump_config { dump_interval_ms: 15000 }
-} } }
+    config = FRAME_TIMELINE_TRACE + '\n' + NATIVE_HEAP_TRACE + '''\
 duration_ms: 2100000
 write_into_file: true
 file_write_period_ms: 5000
