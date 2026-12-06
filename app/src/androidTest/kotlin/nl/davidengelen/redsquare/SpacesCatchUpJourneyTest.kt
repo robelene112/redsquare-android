@@ -625,7 +625,8 @@ class SpacesCatchUpJourneyTest {
                 waitText(requireNotNull(accepted).get("text").asString)
                 waitText(latest)
                 val after = message.getUnclippedBoundsInRoot()
-                assertEquals("The signed picture keeps the existing body height", geometryBefore.height, after.height)
+                assertEquals("The signed picture keeps the existing body height", geometryBefore.bottom - geometryBefore.top,
+                    after.bottom - after.top)
                 assertEquals(geometryBefore.left, after.left)
                 ui.onNode(hasContentDescription("Profile picture") and hasAnyAncestor(row)).assertIsDisplayed()
                 capture("motion-cross-after")
