@@ -1077,15 +1077,8 @@ fileshare_notification_command() {
     printf '%s exit=%s\n' "$operation" "$status" >> "$log"
     return "$status"
 }
-verify_fileshare_case() {
-    local case_class=$1 case_prefix=$2 mode=${3:-ordinary} case_exit=0 restore_exit=0
-    local notification_log="$evidence/$case_prefix-notification-commands.log"
-    local old_notification_permission old_notification_op app_op_output
-    if [[ "$TEST_DEVICE_API" != 29 ]]; then
-        local permission_snapshot="$evidence/$case_prefix-notification-permission-before.txt"
-        fileshare_notification_command "$notification_log" read-permission \
-            dumpsys package nl.davidengelen.redsquare.dev > "$permission_snapshot" || return $?
-        old_notification_permission=$(python3 -c '
+fileshare_notification_permission() {
+    python3 -c '
 import re,sys
 def section(lines, header, error):
     matches = [index for index, line in enumerate(lines) if header.fullmatch(line)]
@@ -1117,60 +1110,122 @@ entries = [line.strip() for line in user if permission in line]
 # A fresh install can omit an ungranted permission from the runtime state.
 if not entries:
     print("denied")
-elif len(entries) == 1 and (grant := re.match(re.escape(permission) + r": granted=(true|false)\b", entries[0])):
-    print("granted" if grant[1] == "true" else "denied")
+elif len(entries) == 1 and (grant := re.fullmatch(re.escape(permission) + r": granted=(true|false), flags=\[([^]]*)\]", entries[0])):
+    print("granted" if grant[1] == "true" else "denied", *sorted(grant[2].replace("|", " ").split()))
 else:
-    raise SystemExit("Cannot identify the original notification permission")
-' < "$permission_snapshot" 2>> "$notification_log") || return $?
-        printf 'original permission=%s\n' "$old_notification_permission" >> "$notification_log"
-    fi
-    app_op_output=$(fileshare_notification_command "$notification_log" read-app-op \
-        appops get nl.davidengelen.redsquare.dev POST_NOTIFICATION) || return $?
-    old_notification_op=$(python3 -c '
+    raise SystemExit("Cannot identify the notification permission state")
+'
+}
+fileshare_notification_app_op() {
+    python3 -c '
 import re,sys
-lines = sys.stdin.read().strip().splitlines()
-modes = r"(allow|ignore|deny|default|foreground)"
-package_lines = [line for line in lines if line.startswith("POST_NOTIFICATION:")]
-if len(package_lines) == 1:
-    match = re.match(r"POST_NOTIFICATION: " + modes + r"(?:;|$)", package_lines[0])
-    if match:
-        print(match[1])
-        raise SystemExit(0)
-elif not package_lines:
-    default = re.fullmatch(r"Default mode: " + modes, lines[1]) if len(lines) == 2 and lines[0] == "No operations." else None
-    if default:
-        print(default[1])
-        raise SystemExit(0)
-    if lines == ["No operations."] or (len(lines) == 1 and re.match(r"Uid mode: POST_NOTIFICATION: " + modes + r"(?:;|$)", lines[0])):
-        # No package override is present. POST_NOTIFICATION defaults to allow on the owned images.
-        print("allow")
-        raise SystemExit(0)
-raise SystemExit("Cannot identify the original package notification app-op")' <<< "$app_op_output" 2>> "$notification_log") || return $?
-    if [[ "$mode" == denied ]]; then
-        if [[ "$TEST_DEVICE_API" != 29 ]]; then
+lines = [line.strip() for line in sys.stdin if line.strip()]
+modes = "(allow|ignore|deny|default|foreground)"
+uid, package = "-", None
+system_default = "allow"  # Default of POST_NOTIFICATION on the two owned images.
+for line in lines:
+    if line == "No operations.":
+        continue
+    if match := re.fullmatch(r"Default mode: " + modes, line):
+        system_default = match[1]
+        continue
+    if match := re.match(r"Uid mode: POST_NOTIFICATION: " + modes + r"(?:;|$)", line):
+        uid = match[1]
+        continue
+    if match := re.match(r"POST_NOTIFICATION: " + modes + r"(?:;|$)", line):
+        package = match[1]
+        continue
+    raise SystemExit("Cannot identify the notification app-op state")
+if not lines:
+    raise SystemExit("Android did not report the notification app-op state")
+# A default-mode record can also report recent access. Compare permission modes, not usage timestamps.
+print(uid, package or system_default)
+'
+}
+verify_fileshare_case() {
+    local case_class=$1 case_prefix=$2 mode=${3:-ordinary} case_exit=0 restore_exit=0
+    local notification_log="$evidence/$case_prefix-notification-commands.log"
+    local snapshots="$evidence/$case_prefix-notification"
+    local old_permission= current_permission= old_op restored_op operation flag original_flag sdk_release serial
+    serial=$(timeout 15 adb get-serialno) || return $?
+    [[ "$serial" == emulator-* ]] || { echo 'An isolated emulator is required' >&2; return 1; }
+    sdk_release=${TEST_DEVICE_API%%.*}
+    fileshare_notification_command "$notification_log" read-app-op \
+        appops get nl.davidengelen.redsquare.dev POST_NOTIFICATION > "$snapshots-app-op-before.txt" || return $?
+    old_op=$(fileshare_notification_app_op < "$snapshots-app-op-before.txt" 2>> "$notification_log") || return $?
+    if [[ "$sdk_release" -ge 33 ]]; then
+        fileshare_notification_command "$notification_log" read-permission \
+            dumpsys package nl.davidengelen.redsquare.dev > "$snapshots-permission-before.txt" || return $?
+        old_permission=$(fileshare_notification_permission < "$snapshots-permission-before.txt" 2>> "$notification_log") || return $?
+        if [[ "$mode" == denied && "$old_permission" == granted* ]]; then
             fileshare_notification_command "$notification_log" revoke-permission \
                 pm revoke nl.davidengelen.redsquare.dev android.permission.POST_NOTIFICATIONS || case_exit=$?
         fi
-        if [[ "$case_exit" == 0 ]]; then
-            fileshare_notification_command "$notification_log" deny-app-op \
-                appops set nl.davidengelen.redsquare.dev POST_NOTIFICATION deny || case_exit=$?
-        fi
     fi
+    # Android 10 denial is exercised by the actual system notification controls in the journey.
     if [[ "$case_exit" == 0 ]]; then
         verify_group_chat_native "$case_class" 180 "$case_prefix" fileshare-evidence || case_exit=$?
     fi
-    # Revocation intentionally terminates the UID. Restore only after JUnit has returned its real outcome.
-    if [[ "$TEST_DEVICE_API" != 29 ]]; then
-        if [[ "$old_notification_permission" == granted ]]; then
-            fileshare_notification_command "$notification_log" restore-permission \
-                pm grant nl.davidengelen.redsquare.dev android.permission.POST_NOTIFICATIONS || restore_exit=$?
+    if [[ "$case_exit" != 0 ]]; then
+        fileshare_notification_command "$notification_log" close-failed-activity \
+            am force-stop nl.davidengelen.redsquare.dev || restore_exit=$?
+    fi
+    if [[ "$sdk_release" -ge 33 ]]; then
+        if fileshare_notification_command "$notification_log" read-after-test \
+            dumpsys package nl.davidengelen.redsquare.dev > "$snapshots-permission-after-test.txt"; then
+            current_permission=$(fileshare_notification_permission < "$snapshots-permission-after-test.txt" 2>> "$notification_log") || restore_exit=1
         else
+            restore_exit=1
+        fi
+        if [[ "${old_permission%% *}" != "${current_permission%% *}" ]]; then
+            operation=revoke
+            if [[ "$old_permission" == granted* ]]; then operation=grant; fi
             fileshare_notification_command "$notification_log" restore-permission \
-                pm revoke nl.davidengelen.redsquare.dev android.permission.POST_NOTIFICATIONS || restore_exit=$?
+                pm "$operation" nl.davidengelen.redsquare.dev android.permission.POST_NOTIFICATIONS || restore_exit=$?
+        fi
+        if [[ "$old_permission" != "$current_permission" ]]; then
+            fileshare_notification_command "$notification_log" clear-permission-flags \
+                pm clear-permission-flags nl.davidengelen.redsquare.dev android.permission.POST_NOTIFICATIONS user-set user-fixed || restore_exit=$?
+            for flag in user-set user-fixed; do
+                original_flag=${flag^^}
+                if [[ " $old_permission " == *" ${original_flag//-/_} "* ]]; then
+                    fileshare_notification_command "$notification_log" restore-permission-flag \
+                        pm set-permission-flags nl.davidengelen.redsquare.dev android.permission.POST_NOTIFICATIONS "$flag" || restore_exit=$?
+                fi
+            done
+        fi
+        if fileshare_notification_command "$notification_log" verify-restored-permission \
+            dumpsys package nl.davidengelen.redsquare.dev > "$snapshots-permission-restored.txt"; then
+            current_permission=$(fileshare_notification_permission < "$snapshots-permission-restored.txt" 2>> "$notification_log") || restore_exit=1
+            if [[ "$current_permission" != "$old_permission" ]]; then
+                printf '%s\n' 'Original notification grant or flags were not restored' >> "$notification_log"
+                restore_exit=1
+            fi
+        else
+            restore_exit=1
         fi
     fi
-    fileshare_notification_command "$notification_log" restore-app-op \
-        appops set nl.davidengelen.redsquare.dev POST_NOTIFICATION "$old_notification_op" || restore_exit=$?
+    if fileshare_notification_command "$notification_log" read-app-op-after-test \
+        appops get nl.davidengelen.redsquare.dev POST_NOTIFICATION > "$snapshots-app-op-after-test.txt"; then
+        restored_op=$(fileshare_notification_app_op < "$snapshots-app-op-after-test.txt" 2>> "$notification_log") || restore_exit=1
+        if [[ "$sdk_release" -lt 33 && "$restored_op" != "$old_op" && "${restored_op%% *}" == "${old_op%% *}" ]]; then
+            # A killed legacy journey may not reach its real Settings undo action.
+            fileshare_notification_command "$notification_log" recover-legacy-app-op \
+                appops set nl.davidengelen.redsquare.dev POST_NOTIFICATION "${old_op#* }" || restore_exit=$?
+        fi
+    else
+        restore_exit=1
+    fi
+    if fileshare_notification_command "$notification_log" verify-restored-app-op \
+        appops get nl.davidengelen.redsquare.dev POST_NOTIFICATION > "$snapshots-app-op-restored.txt"; then
+        restored_op=$(fileshare_notification_app_op < "$snapshots-app-op-restored.txt" 2>> "$notification_log") || restore_exit=1
+        if [[ "$restored_op" != "$old_op" ]]; then
+            printf '%s\n' 'Original notification app-op mode was not restored' >> "$notification_log"
+            restore_exit=1
+        fi
+    else
+        restore_exit=1
+    fi
     if [[ "$case_exit" != 0 ]]; then return "$case_exit"; fi
     return "$restore_exit"
 }
