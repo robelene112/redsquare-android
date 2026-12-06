@@ -96,8 +96,7 @@ class SpaceFileJourneyTest {
         File(context.noBackupFilesDir, "publishing-policy-fixture.json").writeText(
             """{"revision":"spaces-file-fixture","ready":true,"enforce":false,"terms":"Isolated fixture terms","community":"Isolated fixture rules"}""")
         val fixture = request("file-library")
-        val document = insertDocument()
-        try {
+        withDocument { document ->
             launch(fixture.get("link").asString).use {
                 capturing("file-first-failure") {
                     waitVisible("No storage provider selected.", 30_000)
@@ -152,11 +151,12 @@ class SpaceFileJourneyTest {
                     val stream = file.startWrite()
                     try { stream.write(saved.toString().toByteArray(Charsets.UTF_8)); file.finishWrite(stream) }
                     catch (problem: Throwable) { file.failWrite(stream); throw problem }
-                    context.contentResolver.delete(document, null, null)
+                    assertEquals(1, context.contentResolver.delete(document, null, null))
+                    assertDocumentRemoved(document)
                     while (true) android.os.SystemClock.sleep(200)
                 }
             }
-        } finally { context.contentResolver.delete(document, null, null) }
+        }
     }
 
     @Test fun restoreOfflineCopyAndSeparateLocalFromSharedRemoval() = withProviderCertificate {
@@ -243,8 +243,7 @@ class SpaceFileJourneyTest {
 
     @Test fun keepsTheSelectedFileWhenAnotherMemberFillsStorageBeforeUpload() = withProviderCertificate {
         val fixture = request("file-library")
-        val document = insertDocument()
-        try {
+        withDocument { document ->
             launch(fixture.get("link").asString).use {
                 capturing("file-picker-quota-failure") {
                     showFileItem(hasText("Upload a file") and isEnabled(), 25_000)
@@ -264,6 +263,7 @@ class SpaceFileJourneyTest {
                     assertEquals(0L, request("file-free-quota").get("used").asLong)
                     // Retry must use the sealed bytes that survived the quota failure.
                     assertEquals(1, context.contentResolver.delete(document, null, null))
+                    assertDocumentRemoved(document)
                     click("Resume upload", timeout = 25_000, lazy = true)
                     showFileItem(hasText(name) and hasClickAction(), 25_000)
                     val recovered = request("file-quota-race-proof")
@@ -286,7 +286,7 @@ class SpaceFileJourneyTest {
                     }.toString())
                 }
             }
-        } finally { context.contentResolver.delete(document, null, null) }
+        }
     }
 
     private fun reviewFileChannelArchive() {
@@ -378,13 +378,32 @@ class SpaceFileJourneyTest {
         error("DocumentsUI did not return the selected file to Spaces")
     }
 
-    private fun insertDocument(): Uri = requireNotNull(context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-        ContentValues().apply {
+    private fun withDocument(run: (Uri) -> Unit) {
+        val resolver = context.contentResolver
+        val document = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
             put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/")
-        })).also { uri ->
-        requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(sourceBytes) }
+        }))
+        var primary: Throwable? = null
+        try {
+            requireNotNull(resolver.openOutputStream(document)).use { it.write(sourceBytes) }
+            run(document)
+        } catch (failure: Throwable) {
+            primary = failure
+            throw failure
+        } finally {
+            cleanupAfterTest(primary, {
+                resolver.delete(document, null, null)
+                assertDocumentRemoved(document)
+            })
+        }
+    }
+
+    private fun assertDocumentRemoved(document: Uri) {
+        val resolver = context.contentResolver
+        val cursor = requireNotNull(resolver.query(document, arrayOf(MediaStore.MediaColumns._ID), null, null, null))
+        cursor.use { assertFalse("The owned MediaStore fixture must be removed", it.moveToFirst()) }
     }
 
     private fun digest() = MessageDigest.getInstance("SHA-256").digest(sourceBytes).joinToString("") { "%02x".format(it) }

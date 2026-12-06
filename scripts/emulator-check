@@ -1167,8 +1167,14 @@ verify_fileshare_case() {
         verify_group_chat_native "$case_class" 180 "$case_prefix" fileshare-evidence || case_exit=$?
     fi
     if [[ "$case_exit" != 0 ]]; then
-        fileshare_notification_command "$notification_log" close-failed-activity \
-            am force-stop nl.davidengelen.redsquare.dev || restore_exit=$?
+        if ! fileshare_notification_command "$notification_log" close-failed-activity \
+            am force-stop nl.davidengelen.redsquare.dev ||
+            ! fileshare_notification_command "$notification_log" verify-failed-activity-stopped \
+                ps -A -o NAME > "$snapshots-processes-after-stop.txt" ||
+            grep -qE '^nl\.davidengelen\.redsquare\.dev(:|[[:space:]]*$)' "$snapshots-processes-after-stop.txt"; then
+            printf '%s\n' 'Cannot confirm that the failed Fileshare activity has stopped; Android settings were left for emulator teardown' >> "$notification_log"
+            return "$case_exit"
+        fi
     fi
     if [[ "$sdk_release" -ge 33 ]]; then
         if fileshare_notification_command "$notification_log" read-after-test \
