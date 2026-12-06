@@ -8,7 +8,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.os.Trace
 import android.util.Log
-import android.view.Choreographer
 import android.view.FrameMetrics
 import android.view.View
 import android.view.ViewTreeObserver
@@ -86,7 +85,7 @@ internal object SpacesScaleMeasurement {
     fun detachAnchorRow(row: AnchorRow) { if (visibleRows[row.record] === row) visibleRows.remove(row.record) }
 
     private class AnchorProbe(val trial: Int, val record: Int, private val window: Window) : ViewTreeObserver.OnPreDrawListener {
-        private class DrawnGeometry(var value: String? = null)
+        private class DrawnGeometry(var value: String? = null, var drawingTimeMs: Long = 0)
         val view: View = window.decorView
         private var sequence = 0
         private var currentDraw: DrawnGeometry? = null
@@ -132,8 +131,10 @@ internal object SpacesScaleMeasurement {
         fun viewportDrawn(list: LazyListState) {
             // Lazy placement can finish within Compose's drawing pass after
             // ViewRoot's pre-draw callback. Sample the positions actually drawn.
-            currentDraw?.value = if (record == 0) scrollGeometry(list) else visibleRows[record]?.let(::bounds)
+            val draw = currentDraw ?: return
+            draw.value = if (record == 0) scrollGeometry(list) else visibleRows[record]?.let(::bounds)
                 ?.let { "${it.left} ${it.top} ${it.right} ${it.bottom}" } ?: "missing"
+            if (observeRenderMetrics) draw.drawingTimeMs = view.drawingTime
         }
 
         override fun onPreDraw(): Boolean {
@@ -151,19 +152,12 @@ internal object SpacesScaleMeasurement {
                 // Never attribute the previous frame's geometry to this draw.
                 viewportNode?.invalidateDraw()
                 val started = SystemClock.elapsedRealtimeNanos()
-                val frameTime = if (observeRenderMetrics) {
-                    try {
-                        Choreographer.getInstance().frameTimeNanos
-                    } catch (_: IllegalStateException) {
-                        0L
-                    }
-                } else 0L
                 val last = checkpoint
                 checkpoint = false
                 observer.registerFrameCommitCallback {
                     val geometry = draw.value ?: missing
                     Log.i(tag, "$mode $trial $frame $started ${SystemClock.elapsedRealtimeNanos()} $last $geometry")
-                    if (frameTime > 0) Log.i(tag, "scroll-geometry-vsync $trial $frame $frameTime")
+                    if (draw.drawingTimeMs > 0) Log.i(tag, "scroll-geometry-clock-ms $trial $frame ${draw.drawingTimeMs}")
                 }
             } finally {
                 Trace.endSection()
