@@ -12,6 +12,7 @@ import android.util.AtomicFile
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -277,6 +278,7 @@ class SpaceFileJourneyTest {
                     val cleared = request("file-quota-race-proof")
                     assertEquals(0L, cleared.get("used").asLong)
                     assertEquals(0, cleared.get("files").asInt)
+                    if (arguments.getString("spacesRouteViewport") == "V10") reviewFileChannelArchive()
                     File(evidence, "file-picker-quota.json").writeText(JsonObject().apply {
                         add("rejected", crossing)
                         add("recovered", recovered)
@@ -285,6 +287,22 @@ class SpaceFileJourneyTest {
                 }
             }
         } finally { context.contentResolver.delete(document, null, null) }
+    }
+
+    private fun reviewFileChannelArchive() {
+        waitForStorageDialogToClose()
+        click(context.getString(R.string.spaces_information))
+        val inDialog = hasAnyAncestor(isDialog())
+        val action = hasText(context.getString(R.string.spaces_archive_channel)) and hasClickAction() and isEnabled() and inDialog
+        val explanation = hasText(context.getString(R.string.spaces_archive_detail)) and inDialog
+        ui.waitUntil(15_000) { ui.onAllNodes(action).fetchSemanticsNodes().size == 1 }
+        ui.onNode(explanation).performScrollTo().assertIsDisplayed()
+        capture("file-archive-explanation")
+        ui.onNode(action).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        capture("file-archive-action")
+        device.pressBack()
+        waitForStorageDialogToClose()
+        waitVisible("No shared files yet")
     }
 
     private fun clickDialog(button: String, description: String) {

@@ -1508,8 +1508,9 @@ try:
             raise RuntimeError('File-reader effects did not match the observed native journey')
         finish_record(*movies[-1])
         record(3)
+        route_args = ['-e', 'spacesRouteViewport', route_viewport_id] if route_viewport_id else []
         quota = instrument('keepsTheSelectedFileWhenAnotherMemberFillsStorageBeforeUpload',
-                           'files-picker-quota.txt', peer_port, control_port)
+                           'files-picker-quota.txt', peer_port, control_port, route_args)
         quota.wait(timeout=175)
         if quota.returncode or len(re.findall(r'^OK \(1 test\)\s*$', (evidence / 'files-picker-quota.txt').read_text(), re.M)) != 1:
             raise RuntimeError('The selected document did not recover from actual quota exhaustion')
@@ -1534,7 +1535,8 @@ try:
             'selectedFileQuotaRecovery': native_quota,
             'routeViewport': observe_route_viewport('file-terms', 'file-storage-full', 'file-library',
                                                     'file-local-removal', 'file-shared-removal',
-                                                    'file-picker-quota-blocked', 'file-picker-quota-recovered'),
+                                                    'file-picker-quota-blocked', 'file-picker-quota-recovered',
+                                                    'file-archive-explanation', 'file-archive-action'),
             'compactViewport': compact_files, 'productionNodeActivated': False, 'ordinaryBetaChanged': False,
         }, indent=2))
     elif article_mode:
