@@ -80,6 +80,12 @@ jobs:
                     'displayToken', f.display_frame_token, 'timeNs', f.ts, 'presentedNs', f.ts+f.dur, 'buffer', extract_arg(f.arg_set_id,'Is Buffer?')))
                   FROM actual_frame_timeline_slice f WHERE f.upid=w.upid AND f.surface_frame_token BETWEEN a.token-12 AND a.token+12
                     AND f.layer_name GLOB '*MainActivity#*'),
+                'androidRenderer', (SELECT json_group_array(json_object('tid', t.tid, 'mainThread', t.is_main_thread,
+                    'name', s.name, 'startNs', s.ts, 'durationNs', s.dur,
+                    'children', (SELECT json_group_array(child.name) FROM descendant_slice(s.id) child
+                      WHERE child.name GLOB '*draw*' OR child.name GLOB '*prepareTree*' OR child.name GLOB '*queueBuffer*')))
+                  FROM slice s JOIN thread_track tr ON tr.id=s.track_id JOIN thread t ON t.utid=tr.utid
+                  WHERE t.upid=w.upid AND s.name='prepareAndDraw ' || a.token),
                 'nearbyProducer', (SELECT json_group_array(json_object('thread', related.thread, 'slice', related.name,
                     'startNs', related.ts, 'durationNs', related.dur))
                   FROM (SELECT tr.name AS thread,s.name,s.ts,s.dur FROM actual_frame_timeline_slice target
