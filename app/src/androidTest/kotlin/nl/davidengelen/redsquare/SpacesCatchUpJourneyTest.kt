@@ -243,9 +243,19 @@ class SpacesCatchUpJourneyTest {
                 observed.addProperty("heldSearchReadBeforeRecreation", pendingSearchRead)
                 val grouped = hasText("and 1 more replied to your message", substring = true) and hasClickAction()
                 if (shortLandscape) {
+                    val deadline = SystemClock.elapsedRealtime() + 25_000
                     ui.waitUntil(25_000) { groupKeys().singleOrNull()?.let { it in initialGroups && visibleIndex(it) >= 0 } == true }
                     val recent = groupKeys().single()
                     val older = (initialGroups - recent).single()
+                    // Android may post the notification before the Activity list finishes projecting it.
+                    val remaining = deadline - SystemClock.elapsedRealtime()
+                    assertTrue("The grouped Activity row must reach the screen within 25 seconds", remaining > 0)
+                    ui.waitUntil(remaining) {
+                        if (ui.onNode(grouped).isDisplayed()) true else {
+                            list.performScrollToKey(recent)
+                            false
+                        }
+                    }
                     val otherPosition = visibleIndex(older)
                     assertTrue("New activity moves the same group above the other conversation",
                         otherPosition >= 0 && visibleIndex(recent) < otherPosition)
