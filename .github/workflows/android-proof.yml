@@ -76,6 +76,18 @@ jobs:
                   JOIN ancestor_slice(marker.id) f ON f.name GLOB 'Choreographer#doFrame - resynced to [0-9]* in *ms'
                   WHERE m.trial=a.trial AND m.upid=w.upid AND m.serial BETWEEN w.first_commit AND w.last_commit
                     AND cast(substr(f.name, length('Choreographer#doFrame - resynced to ') + 1) AS int)=a.token),
+                'nearbyPresentation', (SELECT json_group_array(json_object('token', f.surface_frame_token,
+                    'displayToken', f.display_frame_token, 'timeNs', f.ts, 'presentedNs', f.ts+f.dur, 'buffer', extract_arg(f.arg_set_id,'Is Buffer?')))
+                  FROM actual_frame_timeline_slice f WHERE f.upid=w.upid AND f.surface_frame_token BETWEEN a.token-12 AND a.token+12
+                    AND f.layer_name GLOB '*MainActivity#*'),
+                'nearbyProducer', (SELECT json_group_array(json_object('thread', related.thread, 'slice', related.name,
+                    'startNs', related.ts, 'durationNs', related.dur))
+                  FROM (SELECT tr.name AS thread,s.name,s.ts,s.dur FROM actual_frame_timeline_slice target
+                    JOIN slice s ON s.ts BETWEEN target.ts-18000000 AND target.ts+30000000
+                    JOIN thread_track tt ON tt.id=s.track_id JOIN thread tr ON tr.utid=tt.utid AND tr.upid=w.upid
+                    WHERE target.upid=w.upid AND target.surface_frame_token=a.token
+                      AND (s.name GLOB 'Choreographer#doFrame*' OR s.name GLOB '*DrawFrame*' OR s.name GLOB '*queueBuffer*'
+                        OR s.name GLOB '*applyTransaction*' OR s.name GLOB '*syncFrameState*') ORDER BY s.ts LIMIT 55) related),
                 'producerFrames', (SELECT json_group_array(json_object(
                     'thread', t.name, 'slice', s.name, 'startNs', s.ts, 'durationNs', s.dur,
                     'sections', (SELECT json_group_array(child.name) FROM descendant_slice(s.id) child
