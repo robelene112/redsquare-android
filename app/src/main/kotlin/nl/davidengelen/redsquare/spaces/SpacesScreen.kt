@@ -786,7 +786,9 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                 val destinationIndex = leadingItems + if (requestedBody == null &&
                                     state.followingLatest && requestedIndex == state.messages.lastIndex) state.messages.size else requestedIndex
                                 try {
-                                    list.animateScrollToItem(destinationIndex)
+                                    // An addressed message is the entry point, so do not animate through earlier history.
+                                    if (state.exactDestination) list.scrollToItem(destinationIndex)
+                                    else list.animateScrollToItem(destinationIndex)
                                     if (requestedBody != null) {
                                         if (requestedBody == compactLatest) showLatestBody(requestedBody)
                                         else messageBody.bringIntoView()
