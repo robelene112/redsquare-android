@@ -514,6 +514,9 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                 val title = channel?.profile?.name ?: stringResource(
                     if (selected?.articleReadDenied == true) R.string.spaces_kind_article else R.string.spaces_kind_chat)
                 val menu = stringResource(R.string.spaces_switch_channel)
+                val inlineThreadParent = state.threadParent?.takeIf {
+                    compactConversation && configuration.screenWidthDp >= 520 && configuration.screenWidthDp > configuration.screenHeightDp
+                }
                 if (!compactTyping) Row(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.small,
                     vertical = if (compactReading) 4.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     FrameIconButton(R.drawable.ic_back, stringResource(when {
@@ -536,6 +539,10 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                             }
                             Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(20.dp))
                         }
+                    }
+                    inlineThreadParent?.let { parent ->
+                        ThreadContext(parent, compact = true, onBack = ::backToChannel,
+                            modifier = Modifier.weight(1.2f).padding(start = 8.dp))
                     }
                     if (!state.loadingChannel && state.pinStatus?.supported == true && channel?.profile?.kind in setOf(SpaceChannelKind.CHAT, SpaceChannelKind.ANNOUNCEMENT))
                         FrameIconButton(R.drawable.ic_pin, stringResource(R.string.spaces_pinned_messages)) { focusManager.clearFocus(); keyboardController?.hide(); pinsRoute = pinConversationRoute }
@@ -657,34 +664,9 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                             if (resolved != null) retainedMessage = resolved
                             checkedOverlayId = id
                         }
-                        if (!compactTyping) threadParent?.let { parent ->
-                            val text = parent.text ?: stringResource(
-                                if (parent.deleted) R.string.spaces_message_deleted else R.string.spaces_message_unavailable)
-                            val back = stringResource(R.string.spaces_back_to_channel)
-                            Surface(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen, vertical = 8.dp),
-                                shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                                if (compactReading) {
-                                    Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        FrameIconButton(R.drawable.ic_back, back, onClick = ::backToChannel)
-                                        Column(Modifier.weight(1f).padding(end = 8.dp, top = 4.dp, bottom = 4.dp)) {
-                                            Text(registeredIdentity(parent.author).name,
-                                                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
-                                            Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                                        }
-                                    }
-                                } else {
-                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            FrameIconButton(R.drawable.ic_back, back, onClick = ::backToChannel)
-                                            Text(stringResource(R.string.spaces_thread), style = MaterialTheme.typography.titleSmall)
-                                        }
-                                        Text(registeredIdentity(parent.author).name, style = MaterialTheme.typography.labelMedium)
-                                        Text(text, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                            }
+                        if (!compactTyping && inlineThreadParent == null) threadParent?.let { parent ->
+                            ThreadContext(parent, compactReading, ::backToChannel,
+                                Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen, vertical = 8.dp))
                         }
                         val showEarlier = state.hasEarlier && !compactTyping
                         val earlierInList = showEarlier && compactReading && state.exactDestination && state.messages.isNotEmpty()
@@ -1375,6 +1357,35 @@ private enum class MessageOverlay { ACTIONS, REACTION_PICKER, EDIT, DELETE, CANC
 private fun EarlierSpaceMessages(onClick: () -> Unit, enabled: Boolean, modifier: Modifier) {
     OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp)) {
         Text(stringResource(R.string.spaces_earlier_messages))
+    }
+}
+
+@Composable private fun ThreadContext(parent: SpaceClient.Message, compact: Boolean, onBack: () -> Unit, modifier: Modifier) {
+    val text = parent.text ?: stringResource(
+        if (parent.deleted) R.string.spaces_message_deleted else R.string.spaces_message_unavailable)
+    val back = stringResource(R.string.spaces_back_to_channel)
+    val author = registeredIdentity(parent.author).name
+    val bodyColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val bodyStyle = MaterialTheme.typography.bodySmall
+    Surface(modifier, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        if (compact) {
+            Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                FrameIconButton(R.drawable.ic_back, back, onClick = onBack)
+                Column(Modifier.weight(1f).padding(end = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                    Text(author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                    Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, color = bodyColor, style = bodyStyle)
+                }
+            }
+        } else {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FrameIconButton(R.drawable.ic_back, back, onClick = onBack)
+                    Text(stringResource(R.string.spaces_thread), style = MaterialTheme.typography.titleSmall)
+                }
+                Text(author, style = MaterialTheme.typography.labelMedium)
+                Text(text, maxLines = 3, overflow = TextOverflow.Ellipsis, color = bodyColor, style = bodyStyle)
+            }
+        }
     }
 }
 
