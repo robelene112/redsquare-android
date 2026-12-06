@@ -179,13 +179,19 @@ class SpacesCatchUpJourneyTest {
                         scenario.onActivity { actual = it.resources.configuration.orientation }
                         actual == orientation
                     }
+                    var portraitFailure: Throwable? = null
                     try {
                         device.setOrientationNatural()
                         awaitOrientation(android.content.res.Configuration.ORIENTATION_PORTRAIT)
                         field.assertIsFocused().assertTextContains("Needle")
+                    } catch (failure: Throwable) {
+                        portraitFailure = failure
+                        throw failure
                     } finally {
-                        device.setOrientationLeft()
-                        awaitOrientation(android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+                        cleanupAfterTest(portraitFailure, {
+                            device.setOrientationLeft()
+                            awaitOrientation(android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+                        })
                     }
                     field.assertIsFocused().assertTextContains("Needle")
                 }
@@ -587,8 +593,19 @@ class SpacesCatchUpJourneyTest {
                 val listBounds = history.fetchSemanticsNode().boundsInWindow
                 val record = File(evidence, "motion-cross.mp4")
                 var accepted: JsonObject? = null
+                val touchReceipt = JsonObject()
+                val latestButton = ui.onNodeWithText(context.getString(R.string.spaces_latest_messages))
+                val newActivity = ui.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
+                    context.getString(R.string.spaces_newer_messages_available)))
+                val signedPictures = ui.onAllNodes(hasContentDescription("Profile picture") and
+                    hasAnyAncestor(hasTestTag("spaces-message")))
+                fun profilePictureShown() = signedPictures.fetchSemanticsNodes().any { !it.boundsInRoot.isEmpty }
+                fun visibleBodies() = ui.onAllNodes(hasText("Scrolling proof message ", substring = true), useUnmergedTree = true)
+                    .fetchSemanticsNodes().filterNot { it.boundsInRoot.isEmpty }.associateBy({ node ->
+                        node.config[SemanticsProperties.Text].single().text
+                    }, { it.positionInRoot.y to it.size.height })
                 capture("motion-cross-before")
-                val frames = recordNativeCheckpointTransition(activity, record) {
+                val frames = recordNativeCheckpointTransition(activity, record, recordingSeconds = 8) {
                     val from = listBounds.top + listBounds.height * .20f
                     val to = listBounds.bottom - 15f
                     assertTrue("The physical gesture needs space to scroll", to - from > listBounds.height * .35f)
@@ -601,23 +618,53 @@ class SpacesCatchUpJourneyTest {
                         } finally { event.recycle() }
                     }
                     inject(android.view.MotionEvent.ACTION_DOWN, from)
+                    touchReceipt.addProperty("touchDownNs", SystemClock.elapsedRealtimeNanos())
                     var position = from
                     var primary: Throwable? = null
                     try {
                         for (step in 1..16) {
                             position = from + (to - from) * step / 16
                             inject(android.view.MotionEvent.ACTION_MOVE, position)
-                            if (step == 6) accepted = request("motion-deliver")
+                            if (step == 6) {
+                                // Hold the finger at a known position while both remote changes arrive.
+                                // At this point no further touch displacement can explain a jump.
+                                ui.waitUntil(1_500) { latestButton.isDisplayed() }
+                                newActivity.assertDoesNotExist()
+                                assertFalse(profilePictureShown())
+                                val before = visibleBodies()
+                                assertTrue("At least two known messages must remain visible for the crossing", before.size >= 2)
+                                touchReceipt.addProperty("lastMotionBeforeArrivalNs", SystemClock.elapsedRealtimeNanos())
+                                accepted = request("motion-deliver")
+                                assertTrue(requireNotNull(accepted).get("accepted").asString.matches(Regex("[0-9a-f]{128}")))
+                                ui.waitUntil(5_500) { newActivity.isDisplayed() && profilePictureShown() }
+                                touchReceipt.addProperty("bothEffectsVisibleNs", SystemClock.elapsedRealtimeNanos())
+                                val after = visibleBodies()
+                                val common = before.keys intersect after.keys
+                                assertTrue("The signed arrivals keep neighboring messages in view", common.size >= 2)
+                                val positions = JsonObject()
+                                for (id in common) {
+                                    val (oldTop, oldHeight) = before.getValue(id)
+                                    val (newTop, newHeight) = after.getValue(id)
+                                    assertEquals("The held gesture keeps the vertical reading offset for $id", oldTop, newTop, 2f)
+                                    assertEquals("The signed picture keeps the height for $id", oldHeight, newHeight)
+                                    positions.add(id, JsonObject().apply {
+                                        addProperty("beforeTopPx", oldTop)
+                                        addProperty("afterTopPx", newTop)
+                                        addProperty("heightPx", newHeight)
+                                    })
+                                }
+                                touchReceipt.add("positions", positions)
+                            }
                             SystemClock.sleep(24)
                         }
                     } catch (failure: Throwable) { primary = failure; throw failure }
-                    finally { cleanupAfterTest(primary, { inject(android.view.MotionEvent.ACTION_UP, position) }) }
-                    val signed = requireNotNull(accepted)
-                    assertTrue(signed.get("accepted").asString.matches(Regex("[0-9a-f]{128}")))
-                    ui.waitUntil(3_000) {
-                        ui.onAllNodes(hasContentDescription("Profile picture") and
-                            hasAnyAncestor(hasTestTag("spaces-message"))).fetchSemanticsNodes().isNotEmpty()
+                    finally {
+                        cleanupAfterTest(primary, {
+                            inject(android.view.MotionEvent.ACTION_UP, position)
+                            touchReceipt.addProperty("touchUpNs", SystemClock.elapsedRealtimeNanos())
+                        })
                     }
+                    val signed = requireNotNull(accepted)
                     assertFalse(ui.onNodeWithText(signed.get("text").asString).isDisplayed())
                 }
                 capture("motion-cross-reading")
@@ -631,6 +678,7 @@ class SpacesCatchUpJourneyTest {
                 ui.onNode(hasContentDescription("Profile picture") and hasAnyAncestor(row)).assertIsDisplayed()
                 capture("motion-cross-after")
                 frames.add("independentReceipt", accepted)
+                frames.add("touchReceipt", touchReceipt)
                 File(evidence, "motion-cross.json").writeText(frames.toString())
             }
         }

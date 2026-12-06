@@ -16,14 +16,14 @@ import java.util.concurrent.TimeUnit
 
 /** A test-only margin mark proves recording continued past the final UI assertion. */
 internal fun recordNativeCheckpointTransition(
-    activity: androidx.test.core.app.ActivityScenario<MainActivity>, movie: File, action: () -> Unit,
+    activity: androidx.test.core.app.ActivityScenario<MainActivity>, movie: File, recordingSeconds: Int = 5, action: () -> Unit,
 ): JsonObject {
     val marker = android.graphics.drawable.ColorDrawable(android.graphics.Color.MAGENTA)
     var host: android.view.View? = null
     var bounds: android.graphics.Rect? = null
     var primary: Throwable? = null
     try {
-        val recording = recordNativeTransition(movie, recordingSeconds = 5) {
+        val recording = recordNativeTransition(movie, recordingSeconds) {
             action()
             activity.onActivity { screen ->
                 val view = screen.window.decorView
@@ -69,7 +69,7 @@ internal fun recordNativeCheckpointTransition(
 }
 
 internal fun recordNativeTransition(file: File, recordingSeconds: Int = 3, dismiss: () -> Unit): JsonObject {
-    require(recordingSeconds in 1..5)
+    require(recordingSeconds in 1..8)
     val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
     val remote = "/data/local/tmp/redsquare-${java.util.UUID.randomUUID()}.mp4"
     val context = InstrumentationRegistry.getInstrumentation().targetContext

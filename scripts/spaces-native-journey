@@ -1140,6 +1140,12 @@ try:
         outcome = json.loads(adb('exec-out', 'run-as', pkg, 'cat', f'cache/{folder}/motion-cross.json').stdout)
         if outcome['checkpointFrames'] < 1 or len(outcome['decodedOriginalFrames']) < 15 or len(outcome['independentReceipt']['accepted']) != 128:
             raise RuntimeError('Missing actual motion frames or the independently accepted original')
+        touch = outcome['touchReceipt']
+        if not (touch['touchDownNs'] < touch['lastMotionBeforeArrivalNs'] < touch['bothEffectsVisibleNs'] < touch['touchUpNs']):
+            raise RuntimeError('Android did not show both remote changes while the reading gesture was active')
+        positions = touch['positions'].values()
+        if len(positions) < 2 or any(abs(row['beforeTopPx'] - row['afterTopPx']) > 2 for row in positions):
+            raise RuntimeError('Missing neighboring rows or unexplained reading displacement at arrival')
         command(control_port, 'stop')
         host.wait(timeout=15)
         if host.returncode:
