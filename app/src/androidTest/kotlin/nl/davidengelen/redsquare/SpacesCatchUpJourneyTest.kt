@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.Window
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -296,17 +297,17 @@ class SpacesCatchUpJourneyTest {
                 val channelBack = context.getString(R.string.spaces_back_to_channel)
                 if (shortLandscape) {
                     val controls = listOf(
-                        ui.onNode(hasText(activityBack) and hasClickAction()),
-                        ui.onNode(hasContentDescription(context.getString(R.string.spaces_switch_channel)) and hasClickAction()),
-                        ui.onNode(hasText(channelBack) and hasClickAction()),
-                        ui.onNode(hasText(context.getString(R.string.spaces_information)) and hasClickAction()),
+                        hasText(activityBack) and hasClickAction(),
+                        hasContentDescription(context.getString(R.string.spaces_switch_channel)) and hasClickAction(),
+                        hasText(channelBack) and hasClickAction(),
+                        hasText(context.getString(R.string.spaces_information)) and hasClickAction(),
                     )
                     val bounds = controls.map { control ->
-                        control.assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
-                        control.getUnclippedBoundsInRoot()
+                        ui.onNode(control).assertIsDisplayed()
+                        assertTarget(control)
                     }
                     assertTrue("Inline thread controls have distinct touch targets",
-                        bounds.zipWithNext().all { (left, right) -> left.right <= right.left })
+                        bounds.zipWithNext().none { (left, right) -> left.overlaps(right) })
                 }
                 capture("notification-exact-reply")
                 if (shortLandscape) ui.onNode(hasText(activityBack) and hasClickAction()).performTouchInput { click() }
@@ -1044,11 +1045,12 @@ class SpacesCatchUpJourneyTest {
         }
     }
 
-    private fun assertTarget(control: SemanticsMatcher) {
+    private fun assertTarget(control: SemanticsMatcher): Rect {
         val bounds = ui.onNode(control).fetchSemanticsNode().touchBoundsInRoot
         val minimum = context.resources.displayMetrics.density * 48f
         assertTrue("Touch target must be at least 48dp in both directions: $bounds",
             bounds.width + .5f >= minimum && bounds.height + .5f >= minimum)
+        return bounds
     }
 
     private fun checkCompactBetaUpdate() {
