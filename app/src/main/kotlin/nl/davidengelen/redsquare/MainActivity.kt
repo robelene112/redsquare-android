@@ -10,6 +10,8 @@ import nl.davidengelen.redsquare.saito.TalkLink
 import android.os.Bundle
 import android.os.Handler
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.net.Uri
 import android.view.FrameMetrics
 import android.view.Window
@@ -165,6 +167,9 @@ class MainActivity : ComponentActivity() {
 
     private var walletExports: WalletExport? = null
     private var walletImports: WalletImport? = null
+    private val lastConfiguration = Configuration()
+    private var spacesSearchOpen = false
+    private var resizeRecreationRequested = false
     private val createWalletDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
         walletExports?.documentChosen(it)
     }
@@ -173,6 +178,17 @@ class MainActivity : ComponentActivity() {
     }
     private val openWalletDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
         walletImports?.documentChosen(it)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        val changes = lastConfiguration.updateFrom(newConfig)
+        super.onConfigurationChanged(newConfig)
+        val resize = changes and (ActivityInfo.CONFIG_ORIENTATION or ActivityInfo.CONFIG_SCREEN_SIZE) != 0
+        val importing = walletImports?.let { it.busy || it.activating || it.needsPassphrase || it.preview != null } == true
+        if (resize && !resizeRecreationRequested && !isFinishing && !spacesSearchOpen && walletExports?.busy != true && !importing) {
+            resizeRecreationRequested = true
+            recreate()
+        }
     }
 
     internal val postImagePicker by lazy { routeModels[PostImagePickerState::class.java] }
@@ -231,6 +247,7 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lastConfiguration.setTo(resources.configuration)
         if (savedInstanceState == null) incomingVaultFiles.receive(this, intent)
         talkRoutes.initialize(intent.data)
         val initialSpace = nl.davidengelen.redsquare.spaces.SpacesLaunchRoutes.from(intent)
@@ -975,6 +992,7 @@ class MainActivity : ComponentActivity() {
                                                                         chrome = { keyboardInLayout, room, compactHeader -> renderChrome(false, keyboardInLayout, room, compactHeader, false) },
                                                                         onProfile = { openSpaceMember(it, false) }, onMessage = { openSpaceMember(it, true) },
                                                                         onOpenNode = ::openSpaceNode, invitation = invitation,
+                                                                        onSearchOpen = { spacesSearchOpen = it },
                                                                         externalDestination = spaceDestination,
                                                                         onLeaveColdDestination = { selectModule(AppModule.RED_SQUARE) },
                                                                         onInvitationConsumed = {

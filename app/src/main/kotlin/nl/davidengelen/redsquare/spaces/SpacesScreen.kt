@@ -109,7 +109,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
     chrome: @Composable (Boolean, SpacesAccount.Target?, Boolean) -> Unit, onProfile: (String) -> Unit, onMessage: (String) -> Unit,
     onOpenNode: (String, String) -> Unit, invitation: String? = null,
     externalDestination: SpacesLaunchRoutes.PendingDestination? = null, onInvitationConsumed: () -> Unit = {},
-    onLeaveColdDestination: () -> Unit) {
+    onSearchOpen: (Boolean) -> Unit, onLeaveColdDestination: () -> Unit) {
     val initialInvitation = externalDestination?.link ?: invitation
     val coldStartDestination = externalDestination?.cold == true
     val fromNotification = externalDestination?.fromNotification == true
@@ -487,6 +487,10 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
             else if (reportsOpen && selected != null) SpaceReportsPage(account, state, Modifier.weight(1f),
                 onBack = { reportsSpace = null; informationOpen = true })
             else if (searchOpen && selected != null) routeStates.SaveableStateProvider("$routeScope/search/${selected.id}") {
+                DisposableEffect(Unit) {
+                    onSearchOpen(true)
+                    onDispose { onSearchOpen(false) }
+                }
                 SpaceSearchPage(account, state, selected.id, Modifier.weight(1f), compactLayout = compactSearch,
                     onBack = { searchSpace = null; informationOpen = true }, onOpen = { destination ->
                         leaveExternalDestination()
