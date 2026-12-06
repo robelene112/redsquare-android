@@ -27,15 +27,20 @@ if accessibility_mode and mode not in ('catch-up-v1', 'file-library-v1', 'voice-
     raise ValueError('TalkBack requires an owned catch-up, library or room fixture')
 moderation_mode = mode == 'moderation-v1'
 article_mode = mode == 'article-channels-v1'
+requested_route_viewport = os.environ.get('SPACES_ROUTE_VIEWPORT_CASE')
 route_viewport_id = {
     'article-channels-v1': 'V06',
-    'catch-up-v1': 'V08',
+    'catch-up-v1': requested_route_viewport or 'V08',
     'file-library-v1': 'V10',
     'discovery-v1': 'V09' if os.environ.get('TEST_DEVICE_API', '').startswith('37') else 'V05',
     'voice-room-v1': 'V11',
+    'management-v1': 'V13',
+    'membership-v1': 'V13',
 }.get(mode) if os.environ.get('SPACES_ROUTE_VIEWPORT') == 'true' else None
 if os.environ.get('SPACES_ROUTE_VIEWPORT') == 'true' and (not route_viewport_id or accessibility_mode):
     raise ValueError('A focused non-TalkBack matrix route is required for the selected viewport')
+if requested_route_viewport and (mode != 'catch-up-v1' or requested_route_viewport != 'V01'):
+    raise ValueError('The explicit matrix selector requires the V01 catch-up journey')
 route_viewport = None
 conversation_overlays_mode = mode == 'conversation-overlays-v1'
 private_ownership_mode = mode == 'private-ownership-v1'
@@ -966,12 +971,17 @@ try:
         command(control_port, 'stop'); host.wait(timeout=15)
         if host.returncode:
             raise RuntimeError(f'Owned {label} host failed its actual effects/cleanup')
-        discovery_viewport = observe_route_viewport('01-my-spaces-b', '02-real-discovery',
-            '03-public-reading-no-membership', '06a-real-public-rules-before-consent', '07-reviewed-real-public-join',
-            '13-private-rules-preview') if route_viewport_id else None
+        route_captures = {
+            'discovery-v1': ('01-my-spaces-b', '02-real-discovery', '03-public-reading-no-membership',
+                '06a-real-public-rules-before-consent', '07-reviewed-real-public-join', '13-private-rules-preview'),
+            'management-v1': ('08-cold-archive-other-channel', '09-archived-child-readable',
+                '10-confirmed-child-reopening', '12-owner-archived-announcement', '13-normal-management-return'),
+            'membership-v1': ('07-cancelled-owner-retained', '08-accept-review', '10-successor-owner-confirmed'),
+        }
+        rendered_route = observe_route_viewport(*route_captures[mode]) if route_viewport_id else None
         (evidence / 'journey-outcome.json').write_text(json.dumps({'source': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo).decode().strip(),
             'phasePids': pids, 'nativeTerminalPasses': 2, 'deliberatelyInterruptedCases': 0 if private_readiness_mode or category_management_mode else 2,
-            'routeViewport': discovery_viewport,
+            'routeViewport': rendered_route,
             'productionNodeActivated': False, 'ordinaryBetaChanged': False}))
     elif visual_mode:
         reset_disposable_baseline()
@@ -1171,11 +1181,13 @@ try:
         host.wait(timeout=15)
         if host.returncode:
             raise RuntimeError('Owned catch-up host did not finish')
+        route_captures = ('cold-exact-reply', 'recreated-exact-reply', 'restricted-link') if route_viewport_id == 'V01' else (
+            'search-with-ime', 'search-filtered', 'notification-exact-reply')
         (evidence / 'journey-outcome.json').write_text(json.dumps({
             'source': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo).decode().strip(),
             'notification': notified, 'cold': cold, 'independentExactReads': exact_reads, 'independentSearchReads': search_reads,
             'nativeTerminalPasses': 3, 'compactViewport': compact, 'revokedSearch': revoked_access,
-            'routeViewport': observe_route_viewport('search-with-ime', 'search-filtered', 'notification-exact-reply'),
+            'routeViewport': observe_route_viewport(*route_captures),
             'transport': 'owned local signed service; application-observed Android delivery',
             'livePushOrOemVerified': False, 'productionNodeActivated': False, 'ordinaryBetaChanged': False,
         }, indent=2))
