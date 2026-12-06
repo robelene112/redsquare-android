@@ -39,7 +39,7 @@ route_viewport_id = {
 }.get(mode) if os.environ.get('SPACES_ROUTE_VIEWPORT') == 'true' else None
 if os.environ.get('SPACES_ROUTE_VIEWPORT') == 'true' and (not route_viewport_id or accessibility_mode):
     raise ValueError('A focused non-TalkBack matrix route is required for the selected viewport')
-if requested_route_viewport and (mode != 'catch-up-v1' or requested_route_viewport not in ('V01', 'V07', 'V12')):
+if requested_route_viewport and (mode != 'catch-up-v1' or requested_route_viewport not in ('V01', 'V04', 'V07', 'V12')):
     raise ValueError('The explicit matrix selector requires the matching catch-up journey')
 route_viewport = None
 conversation_overlays_mode = mode == 'conversation-overlays-v1'
