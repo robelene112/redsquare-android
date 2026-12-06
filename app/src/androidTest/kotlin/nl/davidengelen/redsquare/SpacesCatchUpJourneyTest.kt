@@ -69,6 +69,11 @@ class SpacesCatchUpJourneyTest {
                 field.performTouchInput { click() }
                 field.performTextReplacement("Needle")
                 field.assertTextContains("Needle")
+                if (InstrumentationRegistry.getArguments().getString("spacesRouteViewport") == "V08") {
+                    ui.waitUntil(8_000) { focusedWindowImeBottom() > 0 }
+                    field.assertIsDisplayed()
+                    capture("search-with-ime")
+                }
                 Espresso.closeSoftKeyboard()
                 click("All available channels")
                 ui.onNodeWithText("Restricted proof channel").assertDoesNotExist()

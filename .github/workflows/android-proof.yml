@@ -28,6 +28,10 @@ on:
         description: Focused Space article editor, exact link and encrypted process recovery
         type: boolean
         default: false
+      spaces_route_viewport:
+        description: Run the selected focused Spaces journey at its frozen route viewport
+        type: boolean
+        default: false
       spaces_protected_chat:
         description: Focused protected Chat invitation and independent encrypted round trip
         type: boolean
@@ -132,6 +136,7 @@ jobs:
       SPACES_ROOMS: ${{ inputs.spaces_rooms && 'true' || 'false' }}
       SPACES_FILES: ${{ inputs.spaces_files && 'true' || 'false' }}
       SPACES_ARTICLES: ${{ inputs.spaces_articles && 'true' || 'false' }}
+      SPACES_ROUTE_VIEWPORT: ${{ inputs.spaces_route_viewport && 'true' || 'false' }}
       SPACES_CONVERSATION_OVERLAYS: ${{ inputs.spaces_conversation_overlays && 'true' || 'false' }}
       SPACES_PROTECTED_CHAT: ${{ inputs.spaces_protected_chat && 'true' || 'false' }}
       SPACES_STARTUP_TRACE: ${{ inputs.spaces_startup_trace && 'true' || 'false' }}

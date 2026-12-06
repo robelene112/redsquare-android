@@ -27,6 +27,14 @@ if accessibility_mode and mode not in ('catch-up-v1', 'file-library-v1', 'voice-
     raise ValueError('TalkBack requires an owned catch-up, library or room fixture')
 moderation_mode = mode == 'moderation-v1'
 article_mode = mode == 'article-channels-v1'
+route_viewport_id = {
+    'article-channels-v1': 'V06',
+    'catch-up-v1': 'V08',
+    'file-library-v1': 'V10',
+}.get(mode) if os.environ.get('SPACES_ROUTE_VIEWPORT') == 'true' else None
+if os.environ.get('SPACES_ROUTE_VIEWPORT') == 'true' and (not route_viewport_id or accessibility_mode):
+    raise ValueError('A focused non-TalkBack matrix route is required for the selected viewport')
+route_viewport = None
 conversation_overlays_mode = mode == 'conversation-overlays-v1'
 private_ownership_mode = mode == 'private-ownership-v1'
 membership_mode = private_ownership_mode or mode == 'membership-v1'
@@ -114,6 +122,25 @@ def viewport_override(kind):
     if len(physical) != 1 or len(override) > 1:
         raise RuntimeError('Unrecognized actual viewport setting')
     return {'physical': physical[0], 'override': override[0] if override else None}
+
+def prepare_route_viewport():
+    global visual_settings, route_viewport
+    sdk = 17 if os.environ['TEST_DEVICE_API'].startswith('37') else 10
+    cases = json.loads((repo / 'test-fixtures/android/spaces-visual-viewports.json').read_text())
+    route_viewport = next(case for case in cases if case['id'] == route_viewport_id)
+    if route_viewport['android'] != sdk:
+        raise RuntimeError(f'Route viewport {route_viewport_id} requires Android {route_viewport["android"]}')
+    visual_settings = VisualViewports(adb, sdk, viewport_override, evidence)
+    visual_settings.prepare(route_viewport)
+
+def observe_route_viewport(*captures):
+    if not route_viewport:
+        return None
+    observed = {}
+    for name in captures:
+        frame = adb('exec-out', 'run-as', pkg, 'cat', f'cache/{folder}/{name}.png').stdout
+        observed[name] = verify_native_screenshot(route_viewport, frame)
+    return {'case': route_viewport, 'screenshots': observed}
 
 def prepare_viewport(width=320, height=640, font=2.0, density=320):
     global viewport_original
@@ -206,6 +233,8 @@ try:
         reverses.append(port)
     # One unbroken movie per phase. Native goals stay bounded independently.
     def record(phase, size=None):
+        if size is None and route_viewport is not None:
+            size = recording_size(route_viewport)
         remote = f'/sdcard/spaces-{label}-{phase}.mp4'
         logfile = (evidence / f'movie-{phase}.log').open('wb')
         options = ['--size', size] if size else []
@@ -1028,12 +1057,17 @@ try:
         }, indent=2))
     elif catch_up_mode:
         reset_disposable_baseline()
-        compact = os.environ['TEST_DEVICE_API'].startswith('37')
-        if compact:
+        android17 = os.environ['TEST_DEVICE_API'].startswith('37')
+        compact = android17 and not route_viewport_id
+        if route_viewport_id:
+            prepare_route_viewport()
+        elif compact:
             prepare_viewport()
+        if android17:
             adb('shell', 'pm', 'grant', pkg, 'android.permission.POST_NOTIFICATIONS')
         record(1)
-        first = instrument('searchAndOpenRealSystemNotification', 'notification.txt', peer_port, control_port)
+        route_args = ['-e', 'spacesRouteViewport', route_viewport_id] if route_viewport_id else []
+        first = instrument('searchAndOpenRealSystemNotification', 'notification.txt', peer_port, control_port, route_args)
         first.wait(timeout=175)
         if first.returncode or len(re.findall(r'^OK \(1 test\)\s*$', (evidence / 'notification.txt').read_text(), re.M)) != 1:
             raise RuntimeError('Native search and notification did not complete')
@@ -1125,6 +1159,7 @@ try:
             'source': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo).decode().strip(),
             'notification': notified, 'cold': cold, 'independentExactReads': exact_reads, 'independentSearchReads': search_reads,
             'nativeTerminalPasses': 3, 'compactViewport': compact, 'revokedSearch': revoked_access,
+            'routeViewport': observe_route_viewport('search-with-ime', 'search-filtered', 'notification-exact-reply'),
             'transport': 'owned local signed service; application-observed Android delivery',
             'livePushOrOemVerified': False, 'productionNodeActivated': False, 'ordinaryBetaChanged': False,
         }, indent=2))
@@ -1348,8 +1383,10 @@ try:
     elif file_mode:
         reset_disposable_baseline()
         article_agreement_owned = True
-        compact_files = os.environ['TEST_DEVICE_API'].startswith('37')
-        if compact_files:
+        compact_files = os.environ['TEST_DEVICE_API'].startswith('37') and not route_viewport_id
+        if route_viewport_id:
+            prepare_route_viewport()
+        elif compact_files:
             prepare_viewport()
         record(1)
         first = instrument('chooseProviderAndUploadFromTheAndroidDocumentPicker', 'files-before-kill.txt', peer_port, control_port)
@@ -1397,16 +1434,21 @@ try:
             'oldPid': pending['pid'], 'newPid': final['recoveredPid'], 'oldProviderPid': pending['providerPid'],
             'newProviderPid': recovered_storage['providerPid'], 'bytesRecovered': recovered_storage['size'],
             'sha256': recovered_storage['sha256'], 'nativeTerminalPasses': 1, 'deliberatelyInterruptedCases': 1,
+            'routeViewport': observe_route_viewport('file-terms', 'file-storage-full', 'file-library',
+                                                    'file-local-removal', 'file-shared-removal'),
             'compactViewport': compact_files, 'productionNodeActivated': False, 'ordinaryBetaChanged': False,
         }, indent=2))
     elif article_mode:
         reset_disposable_baseline()
         article_agreement_owned = True
-        compact_articles = os.environ['TEST_DEVICE_API'].startswith('37')
-        if compact_articles:
+        compact_articles = os.environ['TEST_DEVICE_API'].startswith('37') and not route_viewport_id
+        if route_viewport_id:
+            prepare_route_viewport()
+        elif compact_articles:
             prepare_viewport()
         record(1)
-        first = instrument('reviewAndPublishArticleWithRealIme', 'articles-before-kill.txt', peer_port, control_port)
+        route_args = ['-e', 'spacesRouteViewport', route_viewport_id] if route_viewport_id else []
+        first = instrument('reviewAndPublishArticleWithRealIme', 'articles-before-kill.txt', peer_port, control_port, route_args)
         deadline = time.monotonic() + 180
         while True:
             observed = adb('exec-out', 'run-as', pkg, 'cat', f'cache/{checkpoint_name}', check=False)
@@ -1462,6 +1504,8 @@ try:
             'channelDraftsStayedSeparate': proof['channelDraftsStayedSeparate'],
             'lateLinkStayedInOriginalScope': proof['lateLinkStayedInOriginalScope'],
             'lateReplyReachedRecoveredProcess': True,
+            'routeViewport': observe_route_viewport('articles-title-with-ime', 'articles-markdown-source',
+                                                    'articles-private-review', 'articles-recovered-exact-reader'),
             'compactViewport': compact_articles,
             'productionNodeActivated': False, 'ordinaryBetaChanged': False}, indent=2))
     elif mode == 'protected-chat-v1':

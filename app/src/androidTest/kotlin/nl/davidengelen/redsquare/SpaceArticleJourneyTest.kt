@@ -46,6 +46,7 @@ class SpaceArticleJourneyTest {
         (1..34).joinToString("\n\n") { "Paragraph $it records a separate detail for the reading group." }
 
     @Test fun reviewAndPublishArticleWithRealIme() {
+        val routeViewport = arguments.getString("spacesRouteViewport") == "V06"
         val wallet = AndroidWalletStore(context).loadOrCreate()
         AndroidBackendStore(context).save(SaitoBackend.OWNER)
         check(!agreement.exists())
@@ -60,6 +61,10 @@ class SpaceArticleJourneyTest {
                 titleField.performClick()
                 titleField.performTextInput(title)
                 ui.waitUntil(8_000) { imeVisible(activity) }
+                if (routeViewport) {
+                    titleField.assertIsDisplayed()
+                    capture("articles-title-with-ime")
+                }
                 editField("Subtitle").performTextInput(subtitle)
                 closeKeyboard(activity)
                 val visual = ui.onNode(hasContentDescription("Article body") and hasSetTextAction(), useUnmergedTree = true)
@@ -72,6 +77,10 @@ class SpaceArticleJourneyTest {
                     .text.contains(visualLine))
                 source.performTextReplacement(body)
                 closeKeyboard(activity)
+                if (routeViewport) {
+                    source.assertIsDisplayed()
+                    capture("articles-markdown-source")
+                }
                 switchChannel("Other reading room")
                 clickWhenVisible("Write article", timeout = 25_000)
                 ui.waitUntil(8_000) { editField("Title").isDisplayed() }
