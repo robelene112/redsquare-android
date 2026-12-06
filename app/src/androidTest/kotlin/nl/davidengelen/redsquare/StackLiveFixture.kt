@@ -7,7 +7,9 @@ internal fun ComposeTestRule.switchStackModule(current: String, next: String, sc
     revealAppNavigation()
     onNodeWithContentDescription("Switch app: $current").performClick()
     val target = onNode(hasText(next) and hasClickAction() and hasAnyAncestor(isPopup() or isDialog()))
-    if (scrollTarget) target.performScrollTo()
+    if (scrollTarget) waitUntil(5_000) {
+        target.isDisplayed() || runCatching { target.performScrollTo().isDisplayed() }.getOrDefault(false)
+    }
     target.performClick()
     waitUntil(5_000) { onNodeWithContentDescription("Switch app: $next").isDisplayed() }
 }

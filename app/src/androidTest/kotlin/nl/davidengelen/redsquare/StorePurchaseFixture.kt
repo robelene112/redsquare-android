@@ -101,8 +101,7 @@ internal fun withStorePurchaseFixture(name: String, expectedTransactions: Int = 
 
 internal fun ComposeTestRule.openStorePurchaseProduct(quantity: String = "1", illustrated: Boolean = false) {
     waitUntil(15_000) { onNodeWithText("Later").isDisplayed() }; onNodeWithText("Later").performClick()
-    onNodeWithContentDescription("Switch app: Red Square").performClick()
-    onNodeWithText("Store").performScrollTo().performClick()
+    switchStackModule("Red Square", "Store", scrollTarget = true)
     waitUntil(15_000) { onNodeWithText("Field notes access key").isDisplayed() }
     onNodeWithText("Field notes access key").performClick()
     val descriptionStart = android.os.SystemClock.elapsedRealtime()
