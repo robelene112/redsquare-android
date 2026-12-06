@@ -7,18 +7,24 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import nl.davidengelen.redsquare.R
 import nl.davidengelen.redsquare.saito.SaitoIdenticon
 
@@ -41,29 +47,28 @@ private data class RoundedIdenticon(val author: String, val width: Int, val heig
 
 private val roundedIdenticons = object : LruCache<RoundedIdenticon, Bitmap>(1024 * 1024) {
     override fun sizeOf(key: RoundedIdenticon, value: Bitmap): Int = value.allocationByteCount
+}
 
-    override fun create(key: RoundedIdenticon): Bitmap {
-        val (_, width, height) = key
-        val identicon = requireNotNull(generatedIdenticons[key.author])
-        val cells = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        try {
-            val canvas = BitmapCanvas(cells)
-            canvas.drawColor(SaitoIdenticon.BACKGROUND)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = identicon.foreground }
-            identicon.drawCells(width.toFloat(), height.toFloat()) { left, top, cellWidth, cellHeight ->
-                canvas.drawRect(left, top, left + cellWidth, top + cellHeight, paint)
-            }
-            // Bake the transparent corners once. Each conversation row can draw
-            // the same pixels without its own rounded layer and cell operations.
-            paint.shader = BitmapShader(cells, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            val rounded = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            rounded.density = Bitmap.DENSITY_NONE
-            val radius = minOf(width, height) / 2f
-            BitmapCanvas(rounded).drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, paint)
-            return rounded
-        } finally {
-            cells.recycle()
+private fun renderRoundedIdenticon(key: RoundedIdenticon): Bitmap {
+    val (author, width, height) = key
+    val identicon = requireNotNull(generatedIdenticons[author])
+    val cells = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    try {
+        val canvas = BitmapCanvas(cells)
+        canvas.drawColor(SaitoIdenticon.BACKGROUND)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = identicon.foreground }
+        identicon.drawCells(width.toFloat(), height.toFloat()) { left, top, cellWidth, cellHeight ->
+            canvas.drawRect(left, top, left + cellWidth, top + cellHeight, paint)
         }
+        // Bake the transparent corners once so rows can reuse the same pixels.
+        paint.shader = BitmapShader(cells, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        val rounded = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        rounded.density = Bitmap.DENSITY_NONE
+        val radius = minOf(width, height) / 2f
+        BitmapCanvas(rounded).drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, paint)
+        return rounded
+    } finally {
+        cells.recycle()
     }
 }
 
@@ -72,12 +77,21 @@ internal fun GeneratedProfilePicture(author: String, modifier: Modifier, circula
     val label = stringResource(R.string.profile_generated_picture)
     val described = modifier.semantics { contentDescription = label }
     if (circular) {
-        Spacer(described.drawWithCache {
-            val width = size.width.toInt()
-            val height = size.height.toInt()
-            val picture = if (width > 0 && height > 0) roundedIdenticons[RoundedIdenticon(author, width, height)]?.asImageBitmap() else null
-            onDrawBehind { if (picture != null) drawImage(picture) }
-        })
+        var pixels by remember { mutableStateOf(IntSize.Zero) }
+        val key = if (pixels.width > 0 && pixels.height > 0) RoundedIdenticon(author, pixels.width, pixels.height) else null
+        var picture by remember(key) { mutableStateOf(key?.let { roundedIdenticons[it]?.asImageBitmap() }) }
+        if (key != null && picture == null) {
+            LaunchedEffect(key) {
+                picture = withContext(Dispatchers.Default) {
+                    val bitmap = roundedIdenticons[key] ?: renderRoundedIdenticon(key).also { roundedIdenticons.put(key, it) }
+                    bitmap.asImageBitmap()
+                }
+            }
+        }
+        Canvas(described.onSizeChanged { pixels = it }) {
+            val current = picture
+            if (current == null) drawCircle(Color(SaitoIdenticon.BACKGROUND)) else drawImage(current)
+        }
         return
     }
     val identicon = remember(author) { requireNotNull(generatedIdenticons[author]) }
