@@ -404,9 +404,24 @@ class SpacesDiscoveryJourneyTest {
     private fun assertPixel(text: String, expected: Float) = assertEquals("Actual native return retains the message pixel", expected,
         ui.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top, 1f)
     private fun switchModule(current: String, next: String) {
-        ui.revealAppNavigation(); waitUntil { ui.onNodeWithContentDescription("Switch app: $current").isDisplayed() }
-        ui.onNodeWithContentDescription("Switch app: $current").clickReady()
-        ui.onNode(hasText(next) and hasClickAction() and hasAnyAncestor(isPopup() or isDialog())).performScrollTo().clickReady()
+        val reveal = appNavigationRevealAction()
+        val revealedHosts = mutableSetOf<Int>()
+        val selector = ui.onNode(hasContentDescription("Switch app: $current") and isEnabled())
+        var previousBounds: androidx.compose.ui.geometry.Rect? = null
+        waitUntil {
+            val host = ui.onAllNodes(reveal).fetchSemanticsNodes(atLeastOneRootRequired = false).singleOrNull()
+            if (host != null && revealedHosts.add(host.id)) ui.revealAppNavigation()
+            val visible = host == null && selector.isDisplayed() &&
+                (current != "Red Square" || ui.onNodeWithText("Home").isDisplayed())
+            val bounds = if (visible) selector.fetchSemanticsNode().boundsInRoot else null
+            val settled = bounds != null && bounds == previousBounds
+            previousBounds = bounds
+            settled
+        }
+        selector.performTouchInput { click() }
+        val target = hasText(next) and hasClickAction() and hasAnyAncestor(isPopup() or isDialog())
+        waitUntil(5_000) { ui.onAllNodes(target).fetchSemanticsNodes().size == 1 }
+        ui.onNode(target).performScrollTo().clickReady()
         waitUntil { ui.onNodeWithContentDescription("Switch app: $next").isDisplayed() }
     }
     private fun closeKeyboard() { ui.waitForIdle(); androidx.test.espresso.Espresso.closeSoftKeyboard() }

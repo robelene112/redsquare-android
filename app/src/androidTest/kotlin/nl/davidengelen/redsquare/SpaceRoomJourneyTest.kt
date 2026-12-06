@@ -215,7 +215,12 @@ class SpaceRoomJourneyTest {
                 capture("room-permission-denied")
 
                 ui.onNodeWithContentDescription("Switch Space or channel").performClick()
-                ui.onNodeWithText("General").performScrollTo().performClick()
+                val drawer = ui.onNode(hasScrollToNodeAction() and hasAnyAncestor(
+                    SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.PaneTitle, "Space and channel navigation")))
+                val general = hasText("General") and hasClickAction()
+                ui.waitUntil(5_000) { drawer.isDisplayed() }
+                drawer.performScrollToNode(general)
+                ui.onNode(general).assertIsDisplayed().performClick()
                 val draft = ui.onNode(hasSetTextAction())
                 ui.waitUntil(15_000) { draft.isDisplayed() }
                 draft.performTouchInput { click() }
