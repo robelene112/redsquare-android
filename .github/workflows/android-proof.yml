@@ -66,8 +66,8 @@ jobs:
             , 'missingGeometry', (SELECT json_group_array(json_object(
                 'trial', a.trial, 'token', a.token, 'firstToken', w.first_token, 'lastToken', w.last_token,
                 'frames', (SELECT json_group_array(json_object(
-                    'drawnNs', f.ts, 'presentedNs', f.ts + f.dur, 'expectedNs', f.expected, 'layer', f.layer_name))
-                  FROM frames f WHERE f.upid=w.upid AND f.surface_frame_token=a.token),
+                    'drawnNs', f.ts, 'presentedNs', f.ts + f.dur, 'layer', f.layer_name, 'isBuffer', extract_arg(f.arg_set_id, 'Is Buffer?')))
+                  FROM actual_frame_timeline_slice f WHERE f.upid=w.upid AND f.surface_frame_token=a.token AND f.dur >= 0),
                 'neighborMarkers', (SELECT json_group_array(json_object('token', m.token, 'sequence', m.serial))
                   FROM anchor_marks m WHERE m.trial=a.trial AND m.upid=w.upid AND m.token BETWEEN a.token-12 AND a.token+12),
                 'producerFrames', (SELECT json_group_array(json_object(
