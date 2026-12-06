@@ -240,6 +240,53 @@ class SpaceFileJourneyTest {
         }
     }
 
+    @Test fun keepsTheSelectedFileWhenAnotherMemberFillsStorageBeforeUpload() = withProviderCertificate {
+        val fixture = request("file-library")
+        val document = insertDocument()
+        try {
+            launch(fixture.get("link").asString).use {
+                capturing("file-picker-quota-failure") {
+                    showFileItem(hasText("Upload a file") and isEnabled(), 25_000)
+                    request("file-arm-quota-race")
+                    click("Upload a file", timeout = 25_000, lazy = true)
+                    chooseDocument()
+                    val blocked = hasText(context.getString(R.string.spaces_files_upload_problem))
+                    showFileItem(blocked, 25_000)
+                    ui.onNode(blocked).assertIsDisplayed()
+                    capture("file-picker-quota-blocked")
+                    val crossing = request("file-quota-race-proof")
+                    assertEquals(409, crossing.get("providerStatus").asInt)
+                    assertEquals(0, crossing.get("files").asInt)
+                    assertEquals(crossing.get("occupiedBytes").asLong, crossing.get("used").asLong)
+                    showFileItem(hasText(name))
+                    ui.onNodeWithText(name).assertIsDisplayed()
+                    assertEquals(0L, request("file-free-quota").get("used").asLong)
+                    // Retry must use the sealed bytes that survived the quota failure.
+                    assertEquals(1, context.contentResolver.delete(document, null, null))
+                    click("Resume upload", timeout = 25_000, lazy = true)
+                    showFileItem(hasText(name) and hasClickAction(), 25_000)
+                    val recovered = request("file-quota-race-proof")
+                    assertEquals(1, recovered.get("files").asInt)
+                    assertEquals(digest(), recovered.get("sha256").asString)
+                    assertEquals(crossing.get("selectedObject").asString, recovered.get("object").asString)
+                    capture("file-picker-quota-recovered")
+                    click(name)
+                    clickFileDetail("Remove from Space")
+                    clickDialog("Remove from Space", "Remove this file from the shared library and storage?")
+                    waitVisible("No shared files yet", 25_000)
+                    val cleared = request("file-quota-race-proof")
+                    assertEquals(0L, cleared.get("used").asLong)
+                    assertEquals(0, cleared.get("files").asInt)
+                    File(evidence, "file-picker-quota.json").writeText(JsonObject().apply {
+                        add("rejected", crossing)
+                        add("recovered", recovered)
+                        add("cleared", cleared)
+                    }.toString())
+                }
+            }
+        } finally { context.contentResolver.delete(document, null, null) }
+    }
+
     private fun clickDialog(button: String, description: String) {
         ui.waitUntil(8000) { ui.onNodeWithText(description, substring = true).isDisplayed() }
         ui.onNode(hasText(button) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()

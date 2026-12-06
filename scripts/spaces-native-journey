@@ -1425,6 +1425,21 @@ try:
         if final['files'] != 0 or final['used'] != 0 or final['recoveredPid'] == pending['pid'] or final['nativeDownloads'] != 1:
             raise RuntimeError('File-reader effects did not match the observed native journey')
         finish_record(*movies[-1])
+        record(3)
+        quota = instrument('keepsTheSelectedFileWhenAnotherMemberFillsStorageBeforeUpload',
+                           'files-picker-quota.txt', peer_port, control_port)
+        quota.wait(timeout=175)
+        if quota.returncode or len(re.findall(r'^OK \(1 test\)\s*$', (evidence / 'files-picker-quota.txt').read_text(), re.M)) != 1:
+            raise RuntimeError('The selected document did not recover from actual quota exhaustion')
+        native_quota = json.loads(adb('exec-out', 'run-as', pkg, 'cat', f'cache/{folder}/file-picker-quota.json').stdout)
+        independent_quota = command(control_port, 'file-quota-race-proof')
+        rejected, accepted = native_quota['rejected'], native_quota['recovered']
+        if (native_quota['cleared'] != independent_quota or independent_quota['files'] or independent_quota['used']
+                or rejected['providerStatus'] != 409 or rejected['files'] or not rejected['occupiedBytes'] > 0
+                or rejected['occupiedBytes'] != rejected['used'] or rejected['selectedObject'] != accepted['object']
+                or accepted['files'] != 1 or accepted['sha256'] != recovered_storage['sha256']):
+            raise RuntimeError('Quota recovery did not match the same selected object and storage state')
+        finish_record(*movies[-1])
         command(control_port, 'stop')
         host.wait(timeout=15)
         if host.returncode:
@@ -1433,9 +1448,11 @@ try:
             'source': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo).decode().strip(),
             'oldPid': pending['pid'], 'newPid': final['recoveredPid'], 'oldProviderPid': pending['providerPid'],
             'newProviderPid': recovered_storage['providerPid'], 'bytesRecovered': recovered_storage['size'],
-            'sha256': recovered_storage['sha256'], 'nativeTerminalPasses': 1, 'deliberatelyInterruptedCases': 1,
+            'sha256': recovered_storage['sha256'], 'nativeTerminalPasses': 2, 'deliberatelyInterruptedCases': 1,
+            'selectedFileQuotaRecovery': native_quota,
             'routeViewport': observe_route_viewport('file-terms', 'file-storage-full', 'file-library',
-                                                    'file-local-removal', 'file-shared-removal'),
+                                                    'file-local-removal', 'file-shared-removal',
+                                                    'file-picker-quota-blocked', 'file-picker-quota-recovered'),
             'compactViewport': compact_files, 'productionNodeActivated': False, 'ordinaryBetaChanged': False,
         }, indent=2))
     elif article_mode:

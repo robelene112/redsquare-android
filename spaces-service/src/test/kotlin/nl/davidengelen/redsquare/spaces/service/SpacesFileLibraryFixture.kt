@@ -5,12 +5,14 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
+import kotlinx.coroutines.runBlocking
 import nl.davidengelen.redsquare.saito.SaitoWallet
 import nl.davidengelen.redsquare.spaces.SpaceChannelKind
 import nl.davidengelen.redsquare.spaces.SpaceChannelProfile
 import nl.davidengelen.redsquare.spaces.SpaceClient
 import nl.davidengelen.redsquare.spaces.SpaceFileCipher
 import nl.davidengelen.redsquare.spaces.SpaceFileDescriptor
+import nl.davidengelen.redsquare.spaces.SpaceFileGrant
 import nl.davidengelen.redsquare.spaces.SpaceProfile
 import nl.davidengelen.redsquare.spaces.SpaceStorageProviderClient
 import nl.davidengelen.redsquare.spaces.SpaceStorageOffer
@@ -28,6 +30,7 @@ import java.security.MessageDigest
 import java.time.Clock
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
@@ -46,6 +49,9 @@ internal class SpacesFileLibraryFixture(private val root: Path, private val auth
     private val accessAuthority = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 8)
     private val accessWorkers = Executors.newFixedThreadPool(2)
     private val downloads = AtomicInteger()
+    private val exhaustOnNextNativeUpload = AtomicBoolean()
+    @Volatile private var quotaRace: QuotaRace? = null
+    @Volatile private var quotaRejectionStatus = 0
     @Volatile private var providerPort = 0
     private var child: Process? = null
     private val identity = root.resolve("provider-identity.json")
@@ -53,6 +59,7 @@ internal class SpacesFileLibraryFixture(private val root: Path, private val auth
     private val origin = "https://127.0.0.1:$port"
     private lateinit var space: String
     private lateinit var channel: String
+    private data class QuotaRace(val selectedObject: String, val occupiedObject: String, val occupiedBytes: Long)
 
     init {
         Files.createFile(identity, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
@@ -125,6 +132,45 @@ internal class SpacesFileLibraryFixture(private val root: Path, private val auth
 
     fun downloadCount() = JsonObject().apply { addProperty("nativeDownloads", downloads.get()) }
 
+    fun holdNextUploadAgainstFullQuota() = JsonObject().apply {
+        check(quotaRace == null && exhaustOnNextNativeUpload.compareAndSet(false, true))
+    }
+
+    suspend fun quotaRaceProof(): JsonObject {
+        val race = requireNotNull(quotaRace)
+        val current = received()
+        return current.apply {
+            addProperty("selectedObject", race.selectedObject)
+            addProperty("occupiedBytes", race.occupiedBytes)
+            addProperty("providerStatus", quotaRejectionStatus)
+        }
+    }
+
+    suspend fun freeRaceQuota(): JsonObject {
+        val race = requireNotNull(quotaRace)
+        require(quotaRejectionStatus == 409)
+        val permission = requireNotNull(independent.fileAbandonPermission(space, channel, race.occupiedObject))
+        provider().remove(permission)
+        return received()
+    }
+
+    private suspend fun occupyQuotaBeforeNativePut(selected: SpaceFileGrant): QuotaRace {
+        independent.refresh(space, channel)
+        val lease = requireNotNull(independent.fileStorage(space))
+        val usagePermission = independent.fileStorageUsagePermission(space, channel)
+        val storage = provider()
+        check(storage.usage(lease, usagePermission, clock::millis).used == 0L)
+        val bytes = byteArrayOf(21, 34, 55)
+        val encrypted = ByteArrayOutputStream()
+        val scope = SpaceFileCipher.Scope(authority.publicKey, space, channel)
+        val filler = SpaceFileCipher.seal(scope, bytes.size.toLong(), bytes.inputStream(), encrypted)
+        val permission = independent.fileUploadPermission(space, channel, filler)
+        storage.put(permission, encrypted.toByteArray().inputStream())
+        val full = storage.usage(lease, usagePermission, clock::millis)
+        check(full.available == 0L && full.used == filler.bytes)
+        return QuotaRace(selected.objectId, filler.id, full.used)
+    }
+
     suspend fun received(): JsonObject {
         independent.refresh(space, channel)
         val entries = independent.timeline(space, channel = channel).filter { it.isFile && !it.pending && !it.deleted }
@@ -146,6 +192,7 @@ internal class SpacesFileLibraryFixture(private val root: Path, private val auth
             val data = received.toByteArray()
             addProperty("sha256", MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) })
             addProperty("record", accepted.id)
+            addProperty("object", file.sealed.id)
             addProperty("fileName", file.name)
             addProperty("size", data.size)
             addProperty("lease", lease.id)
@@ -203,6 +250,14 @@ internal class SpacesFileLibraryFixture(private val root: Path, private val auth
             }
             val path = exchange.requestURI.rawPath
             if (path == "/v1/spaces-storage/download") downloads.incrementAndGet()
+            val quotaCrossing = path == "/v1/spaces-storage/upload" && exhaustOnNextNativeUpload.compareAndSet(true, false)
+            if (quotaCrossing) {
+                val authorization = requireNotNull(exchange.requestHeaders.getFirst("Authorization"))
+                require(authorization.startsWith("Saito "))
+                val selected = SpaceFileGrant.read(authorization.removePrefix("Saito "), authority.publicKey, operator.publicKey)
+                require(selected.action == SpaceFileGrant.Action.PUT)
+                quotaRace = runBlocking { occupyQuotaBeforeNativePut(selected) }
+            }
             val connection = URL("http://127.0.0.1:$port$path").openConnection() as HttpURLConnection
             try {
                 connection.requestMethod = exchange.requestMethod
@@ -217,6 +272,7 @@ internal class SpacesFileLibraryFixture(private val root: Path, private val auth
                     exchange.requestBody.use { input -> connection.outputStream.use { input.copyTo(it) } }
                 }
                 val status = connection.responseCode
+                if (quotaCrossing) quotaRejectionStatus = status
                 println("OWNED_FILE_PROVIDER route=${path.substringAfterLast('/')} status=$status")
                 val body = if (status < 400) connection.inputStream else connection.errorStream
                 val responseLength = connection.getHeaderFieldLong("Content-Length", 0L)

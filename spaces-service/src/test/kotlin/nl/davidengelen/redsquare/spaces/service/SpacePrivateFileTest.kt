@@ -20,10 +20,13 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 class SpacePrivateFileTest {
     @get:Rule val files = TemporaryFolder()
@@ -54,12 +57,24 @@ class SpacePrivateFileTest {
                     receiver.join(invite); receiver.flush(space)
                     owner.admitPending(space); owner.flush(space); receiver.refresh(space)
                     val origin = "https://files.example.test"
+                    val providerDirectory = files.newFolder().toPath()
+                    val revokedAction = AtomicReference<SpaceFileGrant.Action>()
                     val revokeAfter = AtomicInteger(-1)
-                    SpaceFileProviderServer(files.newFolder().toPath(), operator, origin, node.publicKey, clock,
+                    val bytesWhenRemoved = AtomicLong()
+                    SpaceFileProviderServer(providerDirectory, operator, origin, node.publicKey, clock,
                         0, 4194304, 600000) { request ->
                         if (revokeAfter.get() > 0 && SpaceFileAccessCheck.read(request, node.publicKey, clock.millis())
-                                .permission.action == SpaceFileGrant.Action.GET && revokeAfter.decrementAndGet() == 0) {
-                            runBlocking { receiver.leave(space); receiver.flush(space) }
+                                .permission.action == revokedAction.get() && revokeAfter.decrementAndGet() == 0) {
+                            when (revokedAction.get()) {
+                                SpaceFileGrant.Action.PUT -> {
+                                    bytesWhenRemoved.set(Files.list(providerDirectory.resolve("objects")).use { paths ->
+                                        paths.filter { it.fileName.toString().endsWith(".part") }.mapToLong(Files::size).sum()
+                                    })
+                                    runBlocking { owner.removeMember(space, member.publicKey); owner.flush(space) }
+                                }
+                                SpaceFileGrant.Action.GET -> runBlocking { receiver.leave(space); receiver.flush(space) }
+                                else -> error("Unexpected interruption action")
+                            }
                         }
                         service.checkFileAccess(request)
                     }.use { peer ->
@@ -76,6 +91,24 @@ class SpacePrivateFileTest {
                         val ciphertext = ByteArrayOutputStream()
                         val scope = SpaceFileCipher.Scope(node.publicKey, space, channel)
                         val file = SpaceFileCipher.seal(scope, payload.size.toLong(), payload.inputStream(), ciphertext)
+                        receiver.refresh(space)
+                        val memberGrant = receiver.fileUploadPermission(space, channel, file)
+                        revokedAction.set(SpaceFileGrant.Action.PUT)
+                        revokeAfter.set(2)
+                        assertThrows(SpaceStorageProviderClient.Rejected::class.java) {
+                            provider.put(memberGrant, ciphertext.toByteArray().inputStream())
+                        }
+                        assertTrue("Member access must be revoked after a partial PUT",
+                            bytesWhenRemoved.get() in 1 until file.bytes)
+                        val lease = requireNotNull(owner.fileStorage(space))
+                        assertEquals(0L, provider.usage(lease, owner.fileStorageUsagePermission(space, channel), clock::millis).used)
+                        assertEquals(0L, Files.list(providerDirectory.resolve("objects")).use { it.count() })
+                        assertTrue(owner.timeline(space, channel = channel).isEmpty())
+                        receiver.refresh(space)
+                        val rejoin = owner.inviteFor(space, member.publicKey)
+                        owner.flush(space)
+                        receiver.join(rejoin); receiver.flush(space)
+                        owner.admitPending(space); owner.flush(space); receiver.refresh(space)
                         val grant = owner.fileUploadPermission(space, channel, file)
                         val staged = SpaceFileStage.read(provider.put(grant, ciphertext.toByteArray().inputStream()),
                             node.publicKey, operator.publicKey)
@@ -100,6 +133,7 @@ class SpacePrivateFileTest {
                         val permission = receiver.fileDownloadPermission(space, channel, original)
                         val interrupted = receiver.fileDownloadPermission(space, channel, original)
                         val partial = ByteArrayOutputStream()
+                        revokedAction.set(SpaceFileGrant.Action.GET)
                         revokeAfter.set(2)
                         assertTrue(runCatching {
                             provider.download(interrupted.grant) { SpaceFileCipher.open(scope, received.sealed, it, partial) }

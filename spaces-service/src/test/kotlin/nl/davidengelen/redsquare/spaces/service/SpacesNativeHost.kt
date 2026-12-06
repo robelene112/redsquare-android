@@ -270,6 +270,9 @@ object SpacesNativeHost {
                                         "/file-expiry-library" -> requireNotNull(fileLibrary).expiryLibrary()
                                         "/file-received" -> requireNotNull(fileLibrary).received()
                                         "/file-provider-downloads" -> requireNotNull(fileLibrary).downloadCount()
+                                        "/file-arm-quota-race" -> requireNotNull(fileLibrary).holdNextUploadAgainstFullQuota()
+                                        "/file-quota-race-proof" -> requireNotNull(fileLibrary).quotaRaceProof()
+                                        "/file-free-quota" -> requireNotNull(fileLibrary).freeRaceQuota()
                                         "/file-provider-stop" -> requireNotNull(fileLibrary).let { it.stopProvider(); JsonObject() }
                                         "/file-provider-start" -> requireNotNull(fileLibrary).let { it.startProvider(); JsonObject() }
                                         "/file-provider-restart" -> requireNotNull(fileLibrary).let {
