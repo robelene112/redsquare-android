@@ -4,6 +4,7 @@ import com.google.gson.JsonObject
 import nl.davidengelen.redsquare.saito.SaitoEnvelope
 import nl.davidengelen.redsquare.saito.SaitoTransaction
 import nl.davidengelen.redsquare.saito.SaitoWallet
+import nl.davidengelen.redsquare.spaces.SpaceChannelKind
 import nl.davidengelen.redsquare.spaces.SpaceChannelProfile
 import nl.davidengelen.redsquare.spaces.SpaceClient
 import nl.davidengelen.redsquare.spaces.SpaceClientStore
@@ -37,6 +38,7 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
     private var revocableSearchMessage: String? = null
     private var otherSearchSpace: String? = null
     private var compactReading: Pair<String, String>? = null
+    private var announcement: SpaceDestination? = null
 
     suspend fun seed() {
         space = other.create(SpaceProfile("Catch up proof Space", visibility = SpaceVisibility.PUBLIC), listOf(SpaceChannelProfile("General")))
@@ -67,6 +69,44 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
         addProperty("space", space)
         addProperty("channel", channel)
         addProperty("service", authority)
+    }
+
+    suspend fun seedAnnouncement(): JsonObject {
+        check(announcement == null)
+        val community = other.create(SpaceProfile("Announcement proof Space", visibility = SpaceVisibility.PUBLIC),
+            listOf(SpaceChannelProfile("General"), SpaceChannelProfile("Announcements", SpaceChannelKind.ANNOUNCEMENT)))
+        other.flush(community)
+        val announcements = other.channels(community).single { it.profile.kind == SpaceChannelKind.ANNOUNCEMENT }.id
+        sender.openPublic(community)
+        sender.joinPublic(community)
+        sender.flush(community)
+        other.refresh(community)
+        check(other.members(community).single { it.publicKey == nativeWallet.publicKey }.role.name == "MEMBER")
+        val original = other.send(community, "An announcement from the owner", announcements)
+        other.flush(community)
+        announcement = SpaceDestination(SpacePublicReference(nodeUrl, authority, community), announcements,
+            SpaceDestination.Kind.MESSAGE, original)
+        return JsonObject().apply {
+            addProperty("link", other.publicLink(community))
+            addProperty("nativeWallet", nativeWallet.publicKey)
+        }
+    }
+
+    suspend fun observeAnnouncementReply(): JsonObject {
+        val target = requireNotNull(announcement)
+        val community = target.community.spaceId
+        other.refresh(community, channel = target.channel)
+        val rows = other.timeline(community, channel = target.channel)
+        val parent = rows.single { it.id == target.record }
+        other.refreshThread(community, parent, target.channel)
+        val replies = other.thread(community, parent, channel = target.channel)
+        return JsonObject().apply {
+            addProperty("root", parent.id)
+            addProperty("onlyOwnerAnnouncement", rows.size == 1 && parent.text == "An announcement from the owner")
+            addProperty("onlyMemberReply", replies.size == 1 &&
+                replies.single().author == nativeWallet.publicKey && replies.single().text == "A corrected reply from a member")
+            replies.singleOrNull()?.let { addProperty("reply", it.id) }
+        }
     }
 
     suspend fun seedCompactReading(): JsonObject {

@@ -204,6 +204,8 @@ object SpacesNativeHost {
                                         "/room-signal" -> requireNotNull(voiceRoom).signal(body)
                                         "/room-leave" -> requireNotNull(voiceRoom).leave(body)
                                         "/catch-up-config" -> requireNotNull(catchUp).config()
+                                        "/catch-up-announcement" -> requireNotNull(catchUp).seedAnnouncement()
+                                        "/catch-up-announcement-reply" -> requireNotNull(catchUp).observeAnnouncementReply()
                                         "/catch-up-initial" -> requireNotNull(catchUp).initialReplies()
                                         "/catch-up-latest" -> requireNotNull(catchUp).latestReply()
                                         "/catch-up-compact-reading" -> requireNotNull(catchUp).seedCompactReading()

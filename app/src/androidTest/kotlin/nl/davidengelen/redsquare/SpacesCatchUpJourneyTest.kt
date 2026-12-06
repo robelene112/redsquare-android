@@ -56,6 +56,58 @@ class SpacesCatchUpJourneyTest {
     }
     private val evidence get() = File(context.cacheDir, "spaces-catch-up-evidence").apply { mkdirs() }
 
+    @Test fun ordinaryMemberCanEditAThreadDraftAndReplyToAnAnnouncement() {
+        val fixture = request("announcement")
+        prepareWallet(fixture)
+        val draft = "A first reply from a member"
+        val reply = "A corrected reply from a member"
+        val channelNote = context.getString(R.string.spaces_announcements_read_only)
+        val switcher = ui.onNodeWithContentDescription("Switch Space or channel")
+        val send = ui.onNodeWithContentDescription(context.getString(R.string.spaces_send))
+        val editor = ui.onNode(hasSetTextAction() and isEnabled())
+        val back = ui.onNodeWithContentDescription(context.getString(R.string.spaces_back_to_channel))
+        launch(fixture.get("link").asString).use {
+            withFailureCapture({ capture("announcement-viewport-failure") }) {
+                ui.waitUntil(20_000) { switcher.isDisplayed() }
+                switcher.performTouchInput { click() }
+                click("Announcements")
+                waitText("An announcement from the owner")
+                waitText(channelNote)
+                editor.performTextReplacement("Saved channel draft")
+                send.assertIsNotEnabled()
+                capture("announcement-member-channel")
+                click("Reply")
+                ui.waitUntil(10_000) { editor.isDisplayed() }
+                editor.performTouchInput { click() }
+                editor.performTextReplacement(draft)
+                ui.waitUntil(8_000) { focusedWindowImeBottom() > 0 }
+                send.assertIsEnabled()
+                capture("announcement-reply-with-ime")
+                Espresso.closeSoftKeyboard()
+                ui.waitUntil(10_000) { back.isDisplayed() }
+                back.performClick()
+                waitText(channelNote)
+                editor.assertEditableTextEquals("Saved channel draft")
+                send.assertIsNotEnabled()
+                click("Reply")
+                ui.waitUntil(10_000) { editor.isDisplayed() }
+                editor.assertEditableTextEquals(draft)
+                editor.performTextReplacement(reply)
+                Espresso.closeSoftKeyboard()
+                send.assertIsEnabled().performTouchInput { click() }
+                waitText(reply)
+                var accepted = JsonObject()
+                ui.waitUntil(15_000) {
+                    accepted = request("announcement-reply")
+                    accepted.get("onlyMemberReply").asBoolean
+                }
+                assertTrue(accepted.get("onlyOwnerAnnouncement").asBoolean)
+                capture("announcement-confirmed-thread")
+                File(evidence, "announcement-reply.json").writeText(accepted.toString())
+            }
+        }
+    }
+
     @Test fun searchAndOpenRealSystemNotification() {
         val config = request("config")
         prepareWallet(config)
