@@ -103,7 +103,8 @@ object SpacesNativeHost {
                                     privateReadiness?.names?.forEach { (key, name) -> if (key in keys) addProperty(key, name) }
                                 }
                             }.toString()
-                        }) else null, profileArchiveResponse = if (catchUpMode) ({ criteria ->
+                        }) else if (catchUpMode) ({ criteria -> requireNotNull(catchUp).namedCompactOwner(criteria) })
+                        else null, profileArchiveResponse = if (catchUpMode) ({ criteria ->
                             requireNotNull(catchUp).recordViewportProfileQuery(criteria.get("field2")?.asString)
                             "[]"
                         }) else null)

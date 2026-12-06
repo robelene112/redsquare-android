@@ -39,6 +39,7 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
     private var otherSearchSpace: String? = null
     private var compactReading: Pair<String, String>? = null
     private var announcement: SpaceDestination? = null
+    @Volatile private var compactReadingOwner: String? = null
 
     suspend fun seed() {
         space = other.create(SpaceProfile("Catch up proof Space", visibility = SpaceVisibility.PUBLIC), listOf(SpaceChannelProfile("General")))
@@ -119,6 +120,8 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
             member.joinPublic(community)
             member.flush(community)
         }
+        other.refresh(community)
+        compactReadingOwner = other.members(community).single { it.role.name == "OWNER" }.publicKey
         repeat(5) { second.send(community, "Earlier compact proof ${it + 1}", destination) }
         second.send(community, "An initial compact message", destination)
         second.flush(community)
@@ -167,6 +170,14 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
     fun recordViewportProfileQuery(author: String?) {
         if (author == viewportAuthor.publicKey) viewportProfileQueries.incrementAndGet()
     }
+
+    fun namedCompactOwner(criteria: JsonObject): String = JsonObject().apply {
+        val owner = compactReadingOwner
+        if (owner != null && criteria.get("request").asString == "registry query" &&
+            criteria.getAsJsonArray("keys").any { it.asString == owner }) {
+            addProperty(owner, "ProtocolArchiveCoordinatorOfTheCommunity@saito")
+        }
+    }.toString()
 
     fun viewportAuthorQueries(registryQueries: List<JsonObject>) = JsonObject().apply {
         addProperty("profile", viewportProfileQueries.get())

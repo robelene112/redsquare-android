@@ -56,6 +56,44 @@ class SpacesCatchUpJourneyTest {
     }
     private val evidence get() = File(context.cacheDir, "spaces-catch-up-evidence").apply { mkdirs() }
 
+    @Test fun longRegisteredOwnerAndUnreadActivityStayReachableInLandscape() {
+        prepareWallet(request("config"))
+        val fixture = request("compact-reading")
+        val name = "ProtocolArchiveCoordinatorOfTheCommunity@saito"
+        val role = context.getString(R.string.spaces_role_owner)
+        val badge = ui.onNodeWithContentDescription("Unread activity", useUnmergedTree = true)
+        launch(fixture.get("link").asString).use {
+            withFailureCapture({ capture("landscape-identity-failure") }) {
+                waitText("An initial compact message")
+                click("Community information")
+                click("Members")
+                val list = ui.onNodeWithTag("spaces-member-list")
+                ui.waitUntil(20_000) {
+                    runCatching { list.performScrollToNode(hasText(name)).isDisplayed() }.getOrDefault(false)
+                }
+                ui.onNodeWithText(name).assertIsDisplayed()
+                ui.onNodeWithText(role).assertIsDisplayed()
+                capture("landscape-long-identity-and-role")
+                device.pressBack()
+                ui.waitUntil(8_000) { ui.onNode(isDialog()).isDisplayed() }
+                device.pressBack()
+                ui.waitUntil(8_000) { ui.onAllNodes(isDialog()).fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty() }
+                val switcher = ui.onNodeWithContentDescription("Switch Space or channel")
+                ui.waitUntil(8_000) { switcher.isDisplayed() }
+                switcher.performTouchInput { click() }
+                click("Back to your communities")
+                waitText("Compact reading proof")
+                ui.waitUntil(15_000) { !badge.isDisplayed() }
+                val delivered = request("compact-reading-latest")
+                ui.waitUntil(20_000) { badge.isDisplayed() }
+                capture("landscape-community-unread-badge")
+                click("Compact reading proof")
+                waitText(delivered.get("text").asString)
+                File(evidence, "landscape-unread-original.json").writeText(delivered.toString())
+            }
+        }
+    }
+
     @Test fun ordinaryMemberCanEditAThreadDraftAndReplyToAnAnnouncement() {
         val fixture = request("announcement")
         prepareWallet(fixture)

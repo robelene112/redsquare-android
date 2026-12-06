@@ -39,7 +39,7 @@ route_viewport_id = {
 }.get(mode) if os.environ.get('SPACES_ROUTE_VIEWPORT') == 'true' else None
 if os.environ.get('SPACES_ROUTE_VIEWPORT') == 'true' and (not route_viewport_id or accessibility_mode):
     raise ValueError('A focused non-TalkBack matrix route is required for the selected viewport')
-if requested_route_viewport and (mode != 'catch-up-v1' or requested_route_viewport not in ('V01', 'V12')):
+if requested_route_viewport and (mode != 'catch-up-v1' or requested_route_viewport not in ('V01', 'V07', 'V12')):
     raise ValueError('The explicit matrix selector requires the matching catch-up journey')
 route_viewport = None
 conversation_overlays_mode = mode == 'conversation-overlays-v1'
@@ -1080,6 +1080,29 @@ try:
         (evidence / 'journey-outcome.json').write_text(json.dumps({
             'source': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo).decode().strip(),
             'nativeTerminalPasses': 1, 'reader': 'TalkBack with completed TTS', 'received': observed,
+        }, indent=2))
+    elif route_viewport_id == 'V07':
+        reset_disposable_baseline()
+        prepare_route_viewport()
+        record(1)
+        native = instrument('longRegisteredOwnerAndUnreadActivityStayReachableInLandscape',
+                            'long-identity-and-unread.txt', peer_port, control_port)
+        native.wait(timeout=175)
+        output = (evidence / 'long-identity-and-unread.txt').read_text()
+        if native.returncode or len(re.findall(r'^OK \(1 test\)\s*$', output, re.M)) != 1:
+            raise RuntimeError('Native landscape identity, role and unread status did not complete')
+        original = json.loads(adb('exec-out', 'run-as', pkg, 'cat', f'cache/{folder}/landscape-unread-original.json').stdout)
+        if not re.fullmatch(r'[0-9a-f]{128}', original['original']):
+            raise RuntimeError('The unread badge did not resolve to an independently accepted original')
+        finish_record(*movies[-1])
+        command(control_port, 'stop')
+        host.wait(timeout=15)
+        if host.returncode:
+            raise RuntimeError('Owned landscape identity host did not finish')
+        (evidence / 'journey-outcome.json').write_text(json.dumps({
+            'source': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo).decode().strip(),
+            'nativeTerminalPasses': 1, 'accepted': original,
+            'routeViewport': observe_route_viewport('landscape-long-identity-and-role', 'landscape-community-unread-badge'),
         }, indent=2))
     elif route_viewport_id == 'V12':
         reset_disposable_baseline()
