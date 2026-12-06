@@ -70,6 +70,12 @@ jobs:
                   FROM actual_frame_timeline_slice f WHERE f.upid=w.upid AND f.surface_frame_token=a.token AND f.dur >= 0),
                 'neighborMarkers', (SELECT json_group_array(json_object('token', m.token, 'sequence', m.serial))
                   FROM anchor_marks m WHERE m.trial=a.trial AND m.upid=w.upid AND m.token BETWEEN a.token-12 AND a.token+12),
+                'resyncedMarkers', (SELECT json_group_array(json_object('sequence', m.serial, 'originalToken', m.token,
+                    'frameworkSlice', f.name, 'renderTimeNs', f.ts))
+                  FROM anchor_marks m JOIN anchor_markers marker ON marker.name='SpacesAnchor ' || w.ordinal || ' ' || m.serial
+                  JOIN ancestor_slice(marker.id) f ON f.name GLOB 'Choreographer#doFrame - resynced to [0-9]* in *ms'
+                  WHERE m.trial=a.trial AND m.upid=w.upid AND m.serial BETWEEN w.first_commit AND w.last_commit
+                    AND cast(substr(f.name, length('Choreographer#doFrame - resynced to ') + 1) AS int)=a.token),
                 'producerFrames', (SELECT json_group_array(json_object(
                     'thread', t.name, 'slice', s.name, 'startNs', s.ts, 'durationNs', s.dur,
                     'sections', (SELECT json_group_array(child.name) FROM descendant_slice(s.id) child
@@ -132,7 +138,7 @@ jobs:
           gaps = native.pop('missingGeometry')
           frames = json.loads((root / 'scroll-arrival.json').read_text())['committedFrames']
           for gap in gaps:
-              around = {m['sequence'] for m in gap['neighborMarkers']}
+              around = {m['sequence'] for m in gap['neighborMarkers'] + gap['resyncedMarkers']}
               gap['observedNeighborGeometry'] = [f for f in frames if f['sequence'] in around]
           Path('replay/missing-geometry.json').write_text(json.dumps(gaps, indent=2) + '\n')
           longest = native.pop('longestAppFrames')
