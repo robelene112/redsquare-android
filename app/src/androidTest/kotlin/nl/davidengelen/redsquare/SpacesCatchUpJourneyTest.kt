@@ -292,8 +292,25 @@ class SpacesCatchUpJourneyTest {
                 waitForWholeMessage("Latest exact proof reply", fromSystemWindow = true)
                 waitText("First proof Needle")
                 ui.onNodeWithText("Unrelated proof reply").assertDoesNotExist()
+                val activityBack = context.getString(R.string.spaces_activity_back)
+                val channelBack = context.getString(R.string.spaces_back_to_channel)
+                if (shortLandscape) {
+                    val controls = listOf(
+                        ui.onNode(hasText(activityBack) and hasClickAction()),
+                        ui.onNode(hasContentDescription(context.getString(R.string.spaces_switch_channel)) and hasClickAction()),
+                        ui.onNode(hasText(channelBack) and hasClickAction()),
+                        ui.onNode(hasText(context.getString(R.string.spaces_information)) and hasClickAction()),
+                    )
+                    val bounds = controls.map { control ->
+                        control.assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+                        control.getUnclippedBoundsInRoot()
+                    }
+                    assertTrue("Inline thread controls have distinct touch targets",
+                        bounds.zipWithNext().all { (left, right) -> left.right <= right.left })
+                }
                 capture("notification-exact-reply")
-                click("Back to Activity")
+                if (shortLandscape) ui.onNode(hasText(activityBack) and hasClickAction()).performTouchInput { click() }
+                else click(activityBack)
                 ui.waitUntil(15_000) { ui.onNode(grouped).isDisplayed() }
                 assertNotEquals("Unread", ui.onNode(grouped).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
 
@@ -375,13 +392,13 @@ class SpacesCatchUpJourneyTest {
                 observed.addProperty("heldWarmReadBeforeChannelReturn", awaitHeldDestination())
                 assertTrue(request("release-destination").get("released").asBoolean)
                 waitForWholeMessage("Latest exact proof reply")
-                val backToChannel = context.getString(R.string.spaces_back_to_channel)
-                click(backToChannel)
+                if (shortLandscape) ui.onNode(hasText(channelBack) and hasClickAction()).performTouchInput { click() }
+                else click(channelBack)
                 waitText("Separate proof conversation")
-                ui.onNodeWithText(backToChannel).assertDoesNotExist()
+                ui.onNodeWithText(channelBack).assertDoesNotExist()
                 scenario.recreate()
                 waitText("Separate proof conversation")
-                ui.onNodeWithText(backToChannel).assertDoesNotExist()
+                ui.onNodeWithText(channelBack).assertDoesNotExist()
                 ui.onNodeWithText("Latest exact proof reply").assertDoesNotExist()
                 capture("explicit-channel-return-restored")
                 save("notification-result", observed)
