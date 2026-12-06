@@ -229,6 +229,14 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
         }
     }
 
+    fun namedCompactOwner(criteria: JsonObject): String = JsonObject().apply {
+        val owner = compactReadingOwner
+        if (owner != null && criteria.get("request").asString == "registry query" &&
+            criteria.getAsJsonArray("keys").any { it.asString == owner }) {
+            addProperty(owner, "ProtocolArchiveCoordinatorOfTheCommunity@saito")
+        }
+    }.toString()
+
     fun viewportAuthorQueries(registryQueries: List<JsonObject>) = JsonObject().apply {
         addProperty("profile", viewportProfileQueries.get())
         addProperty("registry", registryQueries.count { query ->
