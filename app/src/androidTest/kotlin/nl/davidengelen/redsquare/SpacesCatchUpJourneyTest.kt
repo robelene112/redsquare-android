@@ -159,7 +159,8 @@ class SpacesCatchUpJourneyTest {
                 field.performTouchInput { click() }
                 field.performTextReplacement("Needle")
                 field.assertTextContains("Needle")
-                if (InstrumentationRegistry.getArguments().getString("spacesRouteViewport") == "V08") {
+                val shortLandscape = InstrumentationRegistry.getArguments().getString("spacesRouteViewport") == "V08"
+                if (shortLandscape) {
                     ui.waitUntil(8_000) { focusedWindowImeBottom() > 0 }
                     field.assertIsDisplayed()
                     val searchField = field.fetchSemanticsNode()
@@ -168,6 +169,7 @@ class SpacesCatchUpJourneyTest {
                     capture("search-with-ime")
                 }
                 Espresso.closeSoftKeyboard()
+                if (shortLandscape) ui.waitUntil(8_000) { focusedWindowImeBottom() == 0 }
                 click("All available channels")
                 ui.onNodeWithText("Restricted proof channel").assertDoesNotExist()
                 click("General", popup = true)
@@ -199,21 +201,45 @@ class SpacesCatchUpJourneyTest {
                 click("Activity")
                 assertEquals(2, request("initial").get("delivered").asInt)
                 val replies = hasText("replied to your message", substring = true) and hasClickAction()
-                ui.waitUntil(25_000) { ui.onAllNodes(replies).fetchSemanticsNodes().size == 2 }
                 val notifications = context.getSystemService(NotificationManager::class.java)
-                ui.waitUntil(15_000) { notifications.activeNotifications.count { it.tag?.startsWith("spaces:") == true } == 2 }
-                notifications.activeNotifications.filter { it.tag?.startsWith("spaces:") == true }.forEach {
+                fun postedGroups() = notifications.activeNotifications.filter { it.tag?.startsWith("spaces:") == true }
+                val list = ui.onNode(hasScrollToIndexAction())
+                fun groupKeys() = postedGroups().map { it.tag.substringAfterLast(':') }
+                fun visibleIndex(key: String) = list.fetchSemanticsNode().config.getOrNull(SemanticsProperties.IndexForKey)?.invoke(key) ?: -1
+                if (shortLandscape) {
+                    ui.waitUntil(25_000) { groupKeys().let { it.size == 2 && it.all { key -> visibleIndex(key) >= 0 } } }
+                    groupKeys().forEach { key ->
+                        list.performScrollToKey(key)
+                        ui.waitUntil(5_000) { ui.onAllNodes(replies).fetchSemanticsNodes().isNotEmpty() }
+                    }
+                } else ui.waitUntil(25_000) { ui.onAllNodes(replies).fetchSemanticsNodes().size == 2 }
+                ui.waitUntil(15_000) { postedGroups().size == 2 }
+                val initialGroups = groupKeys().toSet()
+                postedGroups().forEach {
                     notifications.cancel(it.tag, it.id)
                 }
                 val observed = request("latest")
                 observed.addProperty("heldSearchReadBeforeRecreation", pendingSearchRead)
                 val grouped = hasText("and 1 more replied to your message", substring = true) and hasClickAction()
-                ui.waitUntil(25_000) {
-                    ui.onNode(grouped).isDisplayed() && ui.onAllNodes(replies).fetchSemanticsNodes().size == 2
+                if (shortLandscape) {
+                    ui.waitUntil(25_000) { groupKeys().singleOrNull()?.let { it in initialGroups && visibleIndex(it) >= 0 } == true }
+                    val recent = groupKeys().single()
+                    val older = (initialGroups - recent).single()
+                    val otherPosition = visibleIndex(older)
+                    assertTrue("New activity moves the same group above the other conversation",
+                        otherPosition >= 0 && visibleIndex(recent) < otherPosition)
+                    list.performScrollToKey(older)
+                    ui.onNode(replies and !grouped).assertIsDisplayed()
+                    list.performScrollToKey(recent)
+                    ui.onNode(grouped).assertIsDisplayed()
+                } else {
+                    ui.waitUntil(25_000) {
+                        ui.onNode(grouped).isDisplayed() && ui.onAllNodes(replies).fetchSemanticsNodes().size == 2
+                    }
+                    val recent = ui.onNode(grouped).fetchSemanticsNode().boundsInRoot.top
+                    val older = ui.onNode(replies and !grouped).fetchSemanticsNode().boundsInRoot.top
+                    assertTrue("New activity moves the same group above the other conversation", recent < older)
                 }
-                val recent = ui.onNode(grouped).fetchSemanticsNode().boundsInRoot.top
-                val older = ui.onNode(replies and !grouped).fetchSemanticsNode().boundsInRoot.top
-                assertTrue("New activity moves the same group above the other conversation", recent < older)
                 capture("activity-bubbled")
                 ui.waitUntil(15_000) { notifications.activeNotifications.count { it.tag?.startsWith("spaces:") == true } == 1 }
                 device.openNotification()
