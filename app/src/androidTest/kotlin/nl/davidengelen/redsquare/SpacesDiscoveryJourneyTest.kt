@@ -93,7 +93,7 @@ class SpacesDiscoveryJourneyTest {
             ui.onNode(hasText("Join this Space") and hasClickAction()).assertIsDisplayed()
             assertFalse(members(fixtures, "public").contains(wallet.publicKey))
             capture("03-public-reading-no-membership")
-            history().performScrollToNode(hasText("Builders message 10"))
+            reachPublicReadingCheckpoint(fixtures)
             val pixel = ui.onNodeWithText("Builders message 10").fetchSemanticsNode().boundsInRoot.top
             capture("04-public-visitor-pixel")
             switchModule("Spaces", "Red Square"); switchModule("Red Square", "Spaces")
@@ -140,7 +140,7 @@ class SpacesDiscoveryJourneyTest {
                 closeKeyboard()
                 chooseChannel("general")
                 waitUntil { ui.onNode(hasSetTextAction() and hasText("General draft kept in its own channel")).isDisplayed() }
-                history().performScrollToNode(hasText("Builders message 10"))
+                reachPublicReadingCheckpoint(fixtures)
                 val pixel = ui.onNodeWithText("Builders message 10").fetchSemanticsNode().boundsInRoot.top
                 // Preserve a real pre-existing Chat overlay before the external member route.
                 switchModule("Spaces", "Red Square")
@@ -400,6 +400,17 @@ class SpacesDiscoveryJourneyTest {
         overview().performScrollToNode(row)
         waitUntil { ui.onNode(row and onScreen).isDisplayed() }
         ui.onNode(row and onScreen).clickReady()
+    }
+    private fun reachPublicReadingCheckpoint(fixtures: JsonObject) {
+        val text = "Builders message 10"
+        val id = command("channel-received", JsonObject().apply {
+            addProperty("space", fixtures.getAsJsonObject("public").get("space").asString)
+            addProperty("channel", "general")
+        }).getAsJsonArray("received").map { it.asJsonObject }.single { it.get("text").asString == text }.get("id").asString
+        val list = history()
+        list.performTouchInput { swipeDown(startY = height * .20f, endY = height * .80f, durationMillis = 400) }
+        list.performScrollToKey(id)
+        waitText(text)
     }
     private fun assertPixel(text: String, expected: Float) = assertEquals("Actual native return retains the message pixel", expected,
         ui.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top, 1f)
