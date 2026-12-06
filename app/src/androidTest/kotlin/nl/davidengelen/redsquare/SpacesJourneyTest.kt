@@ -65,6 +65,33 @@ class SpacesJourneyTest {
                     val confirm = ui.onNode(hasText("Join chat") and hasClickAction())
                     ui.waitUntil(25_000) { confirm.isDisplayed() }
                     ui.onNodeWithText("Protected native conversation").assertIsDisplayed()
+                    val original = intArrayOf(0)
+                    activity.onActivity { original[0] = System.identityHashCode(it) }
+                    fun waitForOrientation(orientation: Int) = ui.waitUntil(10_000) {
+                        var observed = 0
+                        activity.onActivity {
+                            observed = it.resources.configuration.orientation
+                            assertEquals(original[0], System.identityHashCode(it))
+                        }
+                        observed == orientation
+                    }
+                    var rotating: Throwable? = null
+                    try {
+                        device.setOrientationLeft()
+                        waitForOrientation(android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+                        ui.onNodeWithText("Protected native conversation").assertIsDisplayed()
+                        confirm.assertIsDisplayed().assertIsEnabled()
+                        capture("protected-chat-rotated-invitation", "Protected native conversation")
+                    } catch (failure: Throwable) {
+                        rotating = failure
+                        throw failure
+                    } finally {
+                        cleanupAfterTest(rotating, {
+                            device.setOrientationNatural()
+                            waitForOrientation(android.content.res.Configuration.ORIENTATION_PORTRAIT)
+                        })
+                    }
+                    ui.onNodeWithText("Protected native conversation").assertIsDisplayed()
                     confirm.assertIsEnabled().performClick()
                     ui.waitUntil(30_000) { ui.onNodeWithText(expected).isDisplayed() }
                     capture("protected-chat-received", expected)
