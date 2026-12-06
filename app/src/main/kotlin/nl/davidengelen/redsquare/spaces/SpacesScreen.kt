@@ -109,7 +109,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
     chrome: @Composable (Boolean, SpacesAccount.Target?, Boolean) -> Unit, onProfile: (String) -> Unit, onMessage: (String) -> Unit,
     onOpenNode: (String, String) -> Unit, invitation: String? = null,
     externalDestination: SpacesLaunchRoutes.PendingDestination? = null, onInvitationConsumed: () -> Unit = {},
-    onSearchOpen: (Boolean) -> Unit, onLeaveColdDestination: () -> Unit) {
+    onLeaveColdDestination: () -> Unit) {
     val initialInvitation = externalDestination?.link ?: invitation
     val coldStartDestination = externalDestination?.cold == true
     val fromNotification = externalDestination?.fromNotification == true
@@ -487,10 +487,6 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
             else if (reportsOpen && selected != null) SpaceReportsPage(account, state, Modifier.weight(1f),
                 onBack = { reportsSpace = null; informationOpen = true })
             else if (searchOpen && selected != null) routeStates.SaveableStateProvider("$routeScope/search/${selected.id}") {
-                DisposableEffect(Unit) {
-                    onSearchOpen(true)
-                    onDispose { onSearchOpen(false) }
-                }
                 SpaceSearchPage(account, state, selected.id, Modifier.weight(1f), compactLayout = compactSearch,
                     onBack = { searchSpace = null; informationOpen = true }, onOpen = { destination ->
                         leaveExternalDestination()
@@ -518,9 +514,15 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                 val title = channel?.profile?.name ?: stringResource(
                     if (selected?.articleReadDenied == true) R.string.spaces_kind_article else R.string.spaces_kind_chat)
                 val menu = stringResource(R.string.spaces_switch_channel)
-                val inlineThreadParent = state.threadParent?.takeIf {
-                    compactConversation && configuration.screenWidthDp >= 520 && configuration.screenWidthDp > configuration.screenHeightDp
+                val compactWideHeader = compactConversation && configuration.screenWidthDp >= 520 &&
+                    configuration.screenWidthDp > configuration.screenHeightDp
+                val inlineThreadParent = state.threadParent?.takeIf { compactWideHeader }
+                val showLatest = !compactTyping && !state.loadingChannel &&
+                    (state.hasLater || !state.followingLatest && !state.exactDestination)
+                var latestBodyView by remember(account, state.selected, state.selectedChannel, state.threadParent?.id) {
+                    mutableStateOf<LatestBodyView?>(null)
                 }
+                val jumpLatest = { latestBodyView = null; account.latestMessages() }
                 if (!compactTyping) Row(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.small,
                     vertical = if (compactReading) 4.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     FrameIconButton(R.drawable.ic_back, stringResource(when {
@@ -548,6 +550,8 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         ThreadContext(parent, compact = true, onBack = ::backToChannel,
                             modifier = Modifier.weight(1.2f).padding(start = 8.dp))
                     }
+                    if (compactWideHeader && showLatest)
+                        LatestMessagesButton(state.hasLater, compact = true, jumpLatest, Modifier.padding(start = 8.dp))
                     if (!state.loadingChannel && state.pinStatus?.supported == true && channel?.profile?.kind in setOf(SpaceChannelKind.CHAT, SpaceChannelKind.ANNOUNCEMENT))
                         FrameIconButton(R.drawable.ic_pin, stringResource(R.string.spaces_pinned_messages)) { focusManager.clearFocus(); keyboardController?.hide(); pinsRoute = pinConversationRoute }
                     FrameIconButton(R.drawable.ic_info, stringResource(R.string.spaces_information), enabled = !state.destinationReadDenied) { focusManager.clearFocus(); keyboardController?.hide(); informationOpen = true }
@@ -691,7 +695,6 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         val visibleAuthors = remember(list) { mutableStateOf<Map<String, String>>(emptyMap()) }
                         ObserveVisibleConversationAuthors(visibleAuthors)
                         var initialPage by remember { mutableStateOf(true) }
-                        var latestBodyView by remember { mutableStateOf<LatestBodyView?>(null) }
                         val compactLatest = state.messages.lastOrNull()?.id?.takeIf {
                             compactConversation || compactReading && threadParent != null
                         }
@@ -933,25 +936,9 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                             },
                             loadReactions = overlayMessage?.let { message -> { after -> account.loadReactionPage(target, message, after) } },
                             working = state.working)
-                        if ((state.hasLater || !state.followingLatest && !state.exactDestination) && !compactTyping) {
-                            val newerActivity = stringResource(R.string.spaces_newer_messages_available)
-                            val latestMessages = stringResource(R.string.spaces_latest_messages)
-                            OutlinedButton(onClick = {
-                                if (compactLatest != null) latestBodyView = null
-                                account.latestMessages()
-                            },
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen).heightIn(min = 48.dp)
-                                    .semantics { if (state.hasLater) stateDescription = newerActivity }) {
-                                Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
-                                    if (state.hasLater) Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                                }
-                                Spacer(Modifier.width(6.dp))
-                                if (compactConfiguration) Text(stringResource(R.string.spaces_latest_messages_short),
-                                    Modifier.clearAndSetSemantics { text = AnnotatedString(latestMessages) },
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                else Text(latestMessages)
-                            }
-                        }
+                        if (!compactWideHeader && showLatest)
+                            LatestMessagesButton(state.hasLater, compactConfiguration, jumpLatest,
+                                Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen))
                         if (!compactTyping) state.problem?.let { ProblemNotice(it, account::clearProblem) }
                         if (selected.dissolved) {
                             if (state.draft.isNotEmpty()) OutlinedTextField(state.draft, {}, readOnly = true,
@@ -1361,6 +1348,22 @@ private enum class MessageOverlay { ACTIONS, REACTION_PICKER, EDIT, DELETE, CANC
 private fun EarlierSpaceMessages(onClick: () -> Unit, enabled: Boolean, modifier: Modifier) {
     OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp)) {
         Text(stringResource(R.string.spaces_earlier_messages))
+    }
+}
+
+@Composable private fun LatestMessagesButton(hasLater: Boolean, compact: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val newerActivity = stringResource(R.string.spaces_newer_messages_available)
+    val latestMessages = stringResource(R.string.spaces_latest_messages)
+    OutlinedButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp)
+        .semantics { if (hasLater) stateDescription = newerActivity }) {
+        Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
+            if (hasLater) Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+        }
+        Spacer(Modifier.width(6.dp))
+        if (compact) Text(stringResource(R.string.spaces_latest_messages_short),
+            Modifier.clearAndSetSemantics { text = AnnotatedString(latestMessages) },
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        else Text(latestMessages)
     }
 }
 

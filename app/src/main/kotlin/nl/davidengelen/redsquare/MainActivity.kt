@@ -168,7 +168,7 @@ class MainActivity : ComponentActivity() {
     private var walletExports: WalletExport? = null
     private var walletImports: WalletImport? = null
     private val lastConfiguration = Configuration()
-    private var spacesSearchOpen = false
+    private var spacesOpen = false
     private var resizeRecreationRequested = false
     private val createWalletDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
         walletExports?.documentChosen(it)
@@ -183,9 +183,10 @@ class MainActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         val changes = lastConfiguration.updateFrom(newConfig)
         super.onConfigurationChanged(newConfig)
-        val resize = changes and (ActivityInfo.CONFIG_ORIENTATION or ActivityInfo.CONFIG_SCREEN_SIZE) != 0
+        val resize = changes and (ActivityInfo.CONFIG_ORIENTATION or ActivityInfo.CONFIG_SCREEN_SIZE or
+            ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE or ActivityInfo.CONFIG_SCREEN_LAYOUT) != 0
         val importing = walletImports?.let { it.busy || it.activating || it.needsPassphrase || it.preview != null } == true
-        if (resize && !resizeRecreationRequested && !isFinishing && !spacesSearchOpen && walletExports?.busy != true && !importing) {
+        if (resize && !resizeRecreationRequested && !isFinishing && !spacesOpen && walletExports?.busy != true && !importing) {
             resizeRecreationRequested = true
             recreate()
         }
@@ -304,6 +305,7 @@ class MainActivity : ComponentActivity() {
             val settingsStates = rememberSaveableStateHolder()
             val settingsOverviewScroll = rememberScrollState()
             var module by rememberSaveable { mutableStateOf(AppModule.RED_SQUARE) }
+            SideEffect { spacesOpen = module == AppModule.SPACES }
             var pendingSpaceDestination by rememberSaveable(stateSaver = SpacesLaunchRoutes.PendingDestination.saver) {
                 mutableStateOf<SpacesLaunchRoutes.PendingDestination?>(null)
             }
@@ -992,7 +994,6 @@ class MainActivity : ComponentActivity() {
                                                                         chrome = { keyboardInLayout, room, compactHeader -> renderChrome(false, keyboardInLayout, room, compactHeader, false) },
                                                                         onProfile = { openSpaceMember(it, false) }, onMessage = { openSpaceMember(it, true) },
                                                                         onOpenNode = ::openSpaceNode, invitation = invitation,
-                                                                        onSearchOpen = { spacesSearchOpen = it },
                                                                         externalDestination = spaceDestination,
                                                                         onLeaveColdDestination = { selectModule(AppModule.RED_SQUARE) },
                                                                         onInvitationConsumed = {
