@@ -27,7 +27,7 @@ import nl.davidengelen.redsquare.ui.StatusTone
 
 @Composable
 internal fun SpaceSearchPage(account: SpacesAccount, state: SpacesAccount.State, space: String, modifier: Modifier,
-    onBack: () -> Unit, onOpen: (SpaceDestination) -> Unit) {
+    compactLayout: Boolean, onBack: () -> Unit, onOpen: (SpaceDestination) -> Unit) {
     var query by rememberSaveable(space) { mutableStateOf("") }
     var channelFilter by rememberSaveable(space) { mutableStateOf<String?>(null) }
     var kindFilter by rememberSaveable(space) { mutableStateOf<String?>(null) }
@@ -66,27 +66,41 @@ internal fun SpaceSearchPage(account: SpacesAccount, state: SpacesAccount.State,
         catch (_: Exception) { failed = true }
     }
 
+    val searchField: @Composable (Modifier) -> Unit = { fieldModifier ->
+        OutlinedTextField(query, { query = it.take(128) }, fieldModifier, singleLine = true,
+            label = { Text(stringResource(R.string.spaces_search_query)) },
+            leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) })
+    }
+    val allChannels = stringResource(R.string.spaces_search_all_channels)
+    val allTypes = stringResource(R.string.spaces_search_all_types)
+    val channelOptions = channels.map { it.id to it.profile.name }
+    val selectedChannelLabel = channels.firstOrNull { it.id == channel }?.profile?.name ?: allChannels
+    val types = listOf(SpaceDestination.Kind.MESSAGE, SpaceDestination.Kind.ARTICLE, SpaceDestination.Kind.FILE)
+    val typeOptions = types.map { it.wire to stringResource(searchKindLabel(it)) }
+    val selectedTypeLabel = kind?.let { stringResource(searchKindLabel(it)) } ?: allTypes
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.small, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             FrameIconButton(R.drawable.ic_back, stringResource(R.string.spaces_search_back_to_info)) { onBack() }
-            Text(stringResource(R.string.spaces_search_title), Modifier.padding(horizontal = 8.dp).semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall)
+            val headingModifier = if (compactLayout) Modifier.weight(.6f) else Modifier
+            Text(stringResource(R.string.spaces_search_title), headingModifier.padding(horizontal = 8.dp).semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall, maxLines = if (compactLayout) 1 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis)
+            if (compactLayout) searchField(Modifier.weight(1f).padding(end = 8.dp))
         }
-        LazyColumn(Modifier.testTag("spaces-search-list"), contentPadding = PaddingValues(AppSpacing.screen), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                OutlinedTextField(query, { query = it.take(128) }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text(stringResource(R.string.spaces_search_query)) },
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) })
-            }
-            item {
-                SearchOptions(channels.firstOrNull { it.id == channel }?.profile?.name ?: stringResource(R.string.spaces_search_all_channels),
-                    channels.map { it.id to it.profile.name }, stringResource(R.string.spaces_search_all_channels)) { channelFilter = it }
-            }
-            item {
-                val types = listOf(SpaceDestination.Kind.MESSAGE, SpaceDestination.Kind.ARTICLE, SpaceDestination.Kind.FILE)
-                SearchOptions(kind?.let { stringResource(searchKindLabel(it)) } ?: stringResource(R.string.spaces_search_all_types),
-                    types.map { it.wire to stringResource(searchKindLabel(it)) }, stringResource(R.string.spaces_search_all_types)) { kindFilter = it }
+        LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("spaces-search-list"),
+            contentPadding = PaddingValues(AppSpacing.screen), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (compactLayout) {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SearchOptions(selectedChannelLabel, channelOptions, allChannels, Modifier.weight(1f)) { channelFilter = it }
+                        SearchOptions(selectedTypeLabel, typeOptions, allTypes, Modifier.weight(1f)) { kindFilter = it }
+                    }
+                }
+            } else {
+                item { searchField(Modifier.fillMaxWidth()) }
+                item { SearchOptions(selectedChannelLabel, channelOptions, allChannels) { channelFilter = it } }
+                item { SearchOptions(selectedTypeLabel, typeOptions, allTypes) { kindFilter = it } }
             }
             item {
                 Text(stringResource(R.string.spaces_search_saved_history), style = MaterialTheme.typography.bodySmall,
@@ -130,9 +144,10 @@ internal fun SpaceSearchPage(account: SpacesAccount, state: SpacesAccount.State,
 }
 
 @Composable
-private fun SearchOptions(label: String, options: List<Pair<String, String>>, all: String, onChoice: (String?) -> Unit) {
+private fun SearchOptions(label: String, options: List<Pair<String, String>>, all: String,
+    modifier: Modifier = Modifier, onChoice: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth()) {
+    Box(modifier.fillMaxWidth()) {
         OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(label) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text(all) }, onClick = { open = false; onChoice(null) })

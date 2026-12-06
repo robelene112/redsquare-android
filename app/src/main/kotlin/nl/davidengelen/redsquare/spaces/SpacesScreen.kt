@@ -475,7 +475,9 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
             // and when large text wraps in a narrow portrait window.
             val compactConversation = (shortWindow || largeTextInNarrowWindow) && showsChannel && selected != null &&
                 (channelKind == SpaceChannelKind.CHAT || channelKind == SpaceChannelKind.ANNOUNCEMENT)
-            val compactHeader = compactRoom || compactConversation
+            val compactSearch = searchOpen && configuration.screenWidthDp >= 480 &&
+                configuration.screenWidthDp > configuration.screenHeightDp && screenHeight <= 480.dp
+            val compactHeader = compactRoom || compactConversation || (searchOpen && shortWindow)
             chrome(keyboardInLayout, visibleRoom, compactHeader)
             if (channelAccessOpen && selected != null) Box(Modifier.weight(1f)) {
                 SpaceChannelAccessPage(account, state) { channelAccessRoute = null; informationOpen = true }
@@ -485,7 +487,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
             else if (reportsOpen && selected != null) SpaceReportsPage(account, state, Modifier.weight(1f),
                 onBack = { reportsSpace = null; informationOpen = true })
             else if (searchOpen && selected != null) routeStates.SaveableStateProvider("$routeScope/search/${selected.id}") {
-                SpaceSearchPage(account, state, selected.id, Modifier.weight(1f),
+                SpaceSearchPage(account, state, selected.id, Modifier.weight(1f), compactLayout = compactSearch,
                     onBack = { searchSpace = null; informationOpen = true }, onOpen = { destination ->
                         leaveExternalDestination()
                         focusManager.clearFocus()

@@ -72,6 +72,9 @@ class SpacesCatchUpJourneyTest {
                 if (InstrumentationRegistry.getArguments().getString("spacesRouteViewport") == "V08") {
                     ui.waitUntil(8_000) { focusedWindowImeBottom() > 0 }
                     field.assertIsDisplayed()
+                    val searchField = field.fetchSemanticsNode()
+                    assertTrue("The whole search field remains above the real keyboard",
+                        searchField.boundsInRoot.height >= searchField.size.height - 1f)
                     capture("search-with-ime")
                 }
                 Espresso.closeSoftKeyboard()
