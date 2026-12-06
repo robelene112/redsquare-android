@@ -167,6 +167,20 @@ class SpacesCatchUpJourneyTest {
                     assertTrue("The whole search field remains above the real keyboard",
                         searchField.boundsInRoot.height >= searchField.size.height - 1f)
                     capture("search-with-ime")
+                    fun awaitOrientation(orientation: Int) = ui.waitUntil(10_000) {
+                        var actual = 0
+                        scenario.onActivity { actual = it.resources.configuration.orientation }
+                        actual == orientation
+                    }
+                    try {
+                        device.setOrientationNatural()
+                        awaitOrientation(android.content.res.Configuration.ORIENTATION_PORTRAIT)
+                        field.assertIsFocused().assertTextContains("Needle")
+                    } finally {
+                        device.setOrientationLeft()
+                        awaitOrientation(android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+                    }
+                    field.assertIsFocused().assertTextContains("Needle")
                 }
                 Espresso.closeSoftKeyboard()
                 if (shortLandscape) ui.waitUntil(8_000) { focusedWindowImeBottom() == 0 }

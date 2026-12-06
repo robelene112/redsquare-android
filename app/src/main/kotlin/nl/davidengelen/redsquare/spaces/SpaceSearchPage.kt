@@ -25,6 +25,7 @@ import nl.davidengelen.redsquare.ui.FrameIconButton
 import nl.davidengelen.redsquare.ui.InlineStatus
 import nl.davidengelen.redsquare.ui.StatusTone
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SpaceSearchPage(account: SpacesAccount, state: SpacesAccount.State, space: String, modifier: Modifier,
     compactLayout: Boolean, onBack: () -> Unit, onOpen: (SpaceDestination) -> Unit) {
@@ -66,11 +67,6 @@ internal fun SpaceSearchPage(account: SpacesAccount, state: SpacesAccount.State,
         catch (_: Exception) { failed = true }
     }
 
-    val searchField: @Composable (Modifier) -> Unit = { fieldModifier ->
-        OutlinedTextField(query, { query = it.take(128) }, fieldModifier, singleLine = true,
-            label = { Text(stringResource(R.string.spaces_search_query)) },
-            leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) })
-    }
     val allChannels = stringResource(R.string.spaces_search_all_channels)
     val allTypes = stringResource(R.string.spaces_search_all_types)
     val channelOptions = channels.map { it.id to it.profile.name }
@@ -79,14 +75,20 @@ internal fun SpaceSearchPage(account: SpacesAccount, state: SpacesAccount.State,
     val typeOptions = types.map { it.wire to stringResource(searchKindLabel(it)) }
     val selectedTypeLabel = kind?.let { stringResource(searchKindLabel(it)) } ?: allTypes
     Column(modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.small, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            FrameIconButton(R.drawable.ic_back, stringResource(R.string.spaces_search_back_to_info)) { onBack() }
-            val headingModifier = if (compactLayout) Modifier.weight(.6f) else Modifier
-            Text(stringResource(R.string.spaces_search_title), headingModifier.padding(horizontal = 8.dp).semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall, maxLines = if (compactLayout) 1 else Int.MAX_VALUE,
-                overflow = TextOverflow.Ellipsis)
-            if (compactLayout) searchField(Modifier.weight(1f).padding(end = 8.dp))
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen, vertical = 8.dp),
+            maxItemsInEachRow = if (compactLayout) 2 else 1,
+            verticalArrangement = Arrangement.Center) {
+            Row(Modifier.weight(if (compactLayout) .6f else 1f).align(Alignment.CenterVertically),
+                verticalAlignment = Alignment.CenterVertically) {
+                FrameIconButton(R.drawable.ic_back, stringResource(R.string.spaces_search_back_to_info)) { onBack() }
+                Text(stringResource(R.string.spaces_search_title), Modifier.weight(1f).padding(horizontal = 8.dp).semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall, maxLines = if (compactLayout) 1 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis)
+            }
+            // Keep the same input composed while a rotation or window resize rearranges it.
+            OutlinedTextField(query, { query = it.take(128) }, Modifier.weight(1f).align(Alignment.CenterVertically),
+                singleLine = true, label = { Text(stringResource(R.string.spaces_search_query)) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) })
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("spaces-search-list"),
             contentPadding = PaddingValues(AppSpacing.screen), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -98,7 +100,6 @@ internal fun SpaceSearchPage(account: SpacesAccount, state: SpacesAccount.State,
                     }
                 }
             } else {
-                item { searchField(Modifier.fillMaxWidth()) }
                 item { SearchOptions(selectedChannelLabel, channelOptions, allChannels) { channelFilter = it } }
                 item { SearchOptions(selectedTypeLabel, typeOptions, allTypes) { kindFilter = it } }
             }
