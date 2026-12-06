@@ -89,7 +89,10 @@ internal fun GeneratedProfilePicture(author: String, modifier: Modifier, circula
             }
         }
         Canvas(described.onSizeChanged { pixels = it }) {
-            val current = picture
+            // A recycled row can draw its cached image on the very first frame,
+            // before the measured size reaches composition to start a cache miss.
+            val current = picture ?: roundedIdenticons[RoundedIdenticon(author, size.width.toInt(), size.height.toInt())]
+                ?.asImageBitmap()
             if (current == null) drawCircle(Color(SaitoIdenticon.BACKGROUND)) else drawImage(current)
         }
         return

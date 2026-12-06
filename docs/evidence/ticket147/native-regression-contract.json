@@ -44,6 +44,12 @@
       {
         "path": "name-directory-recovery-ui.txt",
         "testClass": "nl.davidengelen.redsquare.NameDirectoryRecoveryTest",
+        "test": "visibleSnapshotIsOnlyALabelUntilTheTargetedReadAndSignedProofArrive",
+        "occurrences": 1
+      },
+      {
+        "path": "name-directory-recovery-ui.txt",
+        "testClass": "nl.davidengelen.redsquare.NameDirectoryRecoveryTest",
         "test": "webRegistryCacheResolvesAuthorsWithoutAReverseLookupReply",
         "occurrences": 1
       },
@@ -57,8 +63,8 @@
     "addedRequiredArchive": "chat/spaces-mls-evidence.tar",
     "classDeadlineSeconds": 180,
     "expectedTotals": {
-      "10": { "identities": 927, "classes": 347, "normalCompletions": 394, "deliberateInterruptions": 55, "continuityRecords": 54, "physicalArchives": 280 },
-      "17": { "identities": 928, "classes": 347, "normalCompletions": 395, "deliberateInterruptions": 55, "continuityRecords": 54, "physicalArchives": 280 }
+      "10": { "identities": 928, "classes": 347, "normalCompletions": 394, "deliberateInterruptions": 55, "continuityRecords": 54, "physicalArchives": 280 },
+      "17": { "identities": 929, "classes": 347, "normalCompletions": 395, "deliberateInterruptions": 55, "continuityRecords": 54, "physicalArchives": 280 }
     }
   },
   "spacesComplement": {

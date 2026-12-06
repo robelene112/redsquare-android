@@ -36,6 +36,7 @@ class SpacePrivateFileTest {
         val node = SaitoWallet.create()
         val moderator = SaitoWallet.create()
         val member = SaitoWallet.create()
+        val uploader = SaitoWallet.create()
         val operator = SaitoWallet.create()
         val payload = ByteArray(1_560_789) { (it % 251).toByte() }
         val name = "Private finance projection.txt"
@@ -70,7 +71,7 @@ class SpacePrivateFileTest {
                                     bytesWhenRemoved.set(Files.list(providerDirectory.resolve("objects")).use { paths ->
                                         paths.filter { it.fileName.toString().endsWith(".part") }.mapToLong(Files::size).sum()
                                     })
-                                    runBlocking { owner.removeMember(space, member.publicKey); owner.flush(space) }
+                                    runBlocking { owner.removeMember(space, uploader.publicKey); owner.flush(space) }
                                 }
                                 SpaceFileGrant.Action.GET -> runBlocking { receiver.leave(space); receiver.flush(space) }
                                 else -> error("Unexpected interruption action")
@@ -91,24 +92,28 @@ class SpacePrivateFileTest {
                         val ciphertext = ByteArrayOutputStream()
                         val scope = SpaceFileCipher.Scope(node.publicKey, space, channel)
                         val file = SpaceFileCipher.seal(scope, payload.size.toLong(), payload.inputStream(), ciphertext)
-                        receiver.refresh(space)
-                        val memberGrant = receiver.fileUploadPermission(space, channel, file)
-                        revokedAction.set(SpaceFileGrant.Action.PUT)
-                        revokeAfter.set(2)
-                        assertThrows(SpaceStorageProviderClient.Rejected::class.java) {
-                            provider.put(memberGrant, ciphertext.toByteArray().inputStream())
+                        SqliteClientFixture(files.newFile().absolutePath).use { uploadStore ->
+                            val writer = client(uploader, uploadStore)
+                            val access = owner.inviteFor(space, uploader.publicKey)
+                            owner.flush(space)
+                            writer.join(access); writer.flush(space)
+                            owner.admitPending(space); owner.flush(space); writer.refresh(space)
+                            val interrupted = ByteArrayOutputStream()
+                            val unstaged = SpaceFileCipher.seal(scope, payload.size.toLong(), payload.inputStream(), interrupted)
+                            val memberGrant = writer.fileUploadPermission(space, channel, unstaged)
+                            revokedAction.set(SpaceFileGrant.Action.PUT)
+                            revokeAfter.set(2)
+                            assertThrows(SpaceStorageProviderClient.Rejected::class.java) {
+                                provider.put(memberGrant, interrupted.toByteArray().inputStream())
+                            }
+                            assertFalse(owner.members(space).any { it.publicKey == uploader.publicKey })
+                            assertTrue("Member access must be revoked after a partial PUT",
+                                bytesWhenRemoved.get() in 1 until unstaged.bytes)
                         }
-                        assertTrue("Member access must be revoked after a partial PUT",
-                            bytesWhenRemoved.get() in 1 until file.bytes)
                         val lease = requireNotNull(owner.fileStorage(space))
                         assertEquals(0L, provider.usage(lease, owner.fileStorageUsagePermission(space, channel), clock::millis).used)
                         assertEquals(0L, Files.list(providerDirectory.resolve("objects")).use { it.count() })
                         assertTrue(owner.timeline(space, channel = channel).isEmpty())
-                        receiver.refresh(space)
-                        val rejoin = owner.inviteFor(space, member.publicKey)
-                        owner.flush(space)
-                        receiver.join(rejoin); receiver.flush(space)
-                        owner.admitPending(space); owner.flush(space); receiver.refresh(space)
                         val grant = owner.fileUploadPermission(space, channel, file)
                         val staged = SpaceFileStage.read(provider.put(grant, ciphertext.toByteArray().inputStream()),
                             node.publicKey, operator.publicKey)

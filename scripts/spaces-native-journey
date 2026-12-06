@@ -31,6 +31,8 @@ route_viewport_id = {
     'article-channels-v1': 'V06',
     'catch-up-v1': 'V08',
     'file-library-v1': 'V10',
+    'discovery-v1': 'V09' if os.environ.get('TEST_DEVICE_API', '').startswith('37') else 'V05',
+    'voice-room-v1': 'V11',
 }.get(mode) if os.environ.get('SPACES_ROUTE_VIEWPORT') == 'true' else None
 if os.environ.get('SPACES_ROUTE_VIEWPORT') == 'true' and (not route_viewport_id or accessibility_mode):
     raise ValueError('A focused non-TalkBack matrix route is required for the selected viewport')
@@ -142,6 +144,12 @@ def observe_route_viewport(*captures):
         observed[name] = verify_native_screenshot(route_viewport, frame)
     return {'case': route_viewport, 'screenshots': observed}
 
+def restore_route_viewport():
+    global visual_settings
+    if route_viewport and visual_settings is not None:
+        visual_settings.restore()
+        visual_settings = None
+
 def prepare_viewport(width=320, height=640, font=2.0, density=320):
     global viewport_original
     # Capture every original before the first mutation. Separate resource probes
@@ -233,7 +241,7 @@ try:
         reverses.append(port)
     # One unbroken movie per phase. Native goals stay bounded independently.
     def record(phase, size=None):
-        if size is None and route_viewport is not None:
+        if size is None and route_viewport is not None and visual_settings is not None:
             size = recording_size(route_viewport)
         remote = f'/sdcard/spaces-{label}-{phase}.mp4'
         logfile = (evidence / f'movie-{phase}.log').open('wb')
@@ -477,8 +485,12 @@ try:
                 'completeAcceptance': False, 'source': (repo / '.scratch/proof-source.txt').read_text().strip(),
                 'contentSeconds': 15, 'samplingIntervalUs': 1000}))
         pids = []
+        if route_viewport_id:
+            prepare_route_viewport()
         for number, (method, expected_phase) in enumerate(phases, 1):
-            if number == (3 if governance_mode else 2 if private_readiness_mode or category_management_mode else 4): prepare_viewport()
+            if number == (3 if governance_mode else 2 if private_readiness_mode or category_management_mode else 4):
+                restore_route_viewport()
+                prepare_viewport()
             record(number)
             native = instrument(method, f'phase-{number}.txt', peer_port, control_port)
             if expected_phase:
@@ -954,8 +966,12 @@ try:
         command(control_port, 'stop'); host.wait(timeout=15)
         if host.returncode:
             raise RuntimeError(f'Owned {label} host failed its actual effects/cleanup')
+        discovery_viewport = observe_route_viewport('01-my-spaces-b', '02-real-discovery',
+            '03-public-reading-no-membership', '06a-real-public-rules-before-consent', '07-reviewed-real-public-join',
+            '13-private-rules-preview') if route_viewport_id else None
         (evidence / 'journey-outcome.json').write_text(json.dumps({'source': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo).decode().strip(),
             'phasePids': pids, 'nativeTerminalPasses': 2, 'deliberatelyInterruptedCases': 0 if private_readiness_mode or category_management_mode else 2,
+            'routeViewport': discovery_viewport,
             'productionNodeActivated': False, 'ordinaryBetaChanged': False}))
     elif visual_mode:
         reset_disposable_baseline()
@@ -1238,7 +1254,9 @@ try:
         if any(value not in ('0', '1', '2', '3', 'null') for value in room_rotation_original.values()):
             raise RuntimeError('Unexpected owned emulator rotation settings')
         (evidence / 'rotation-original.json').write_text(json.dumps(room_rotation_original, indent=2))
-        if compact_room:
+        if route_viewport_id:
+            prepare_route_viewport()
+        elif compact_room:
             prepare_viewport()
             adb('shell', 'pm', 'grant', pkg, 'android.permission.POST_NOTIFICATIONS')
         def wait_until_empty():
@@ -1265,9 +1283,12 @@ try:
         finish_record(*movies[-1])
         (evidence / 'room-prejoin-native.tar').write_bytes(
             adb('exec-out', 'run-as', pkg, 'tar', '-C', 'cache', '-cf', '-', folder, timeout=30).stdout)
+        lifecycle_viewport = None if lifecycle_failure else observe_route_viewport(
+            'room-prejoin', 'room-joined-muted', 'room-compact-bar')
         adb('shell', 'am', 'force-stop', pkg)
         if adb('shell', 'pidof', pkg, check=False).stdout.strip():
             raise RuntimeError('The room lifecycle process survived force-stop')
+        restore_route_viewport()
         wait_until_empty()
         reset_disposable_baseline()
         if compact_room:
@@ -1376,6 +1397,7 @@ try:
         (evidence / 'journey-outcome.json').write_text(json.dumps({
             'source': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo).decode().strip(),
             'lifecycle': result, 'media': media_result, 'chromiumPids': [int(pid) for pid in browser_pids],
+            'routeViewport': lifecycle_viewport,
             'camera': camera, 'cameraStoppedInOldProcess': revoked_in_process, 'recovery': recovery,
             'nativeTerminalPasses': 3, 'deliberatelyInterruptedCases': 1, 'compactViewport': compact_room,
             'productionNodeActivated': False, 'ordinaryBetaChanged': False,
