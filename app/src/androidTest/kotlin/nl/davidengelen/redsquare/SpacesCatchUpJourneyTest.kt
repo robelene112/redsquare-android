@@ -10,6 +10,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Process
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.Window
 import android.view.accessibility.AccessibilityNodeInfo
@@ -550,6 +551,70 @@ class SpacesCatchUpJourneyTest {
                     add("visible", shown)
                     duplicate?.let { add("duplicateAuthor", it) }
                 }.toString())
+            }
+        }
+    }
+
+    @Test fun receivesSignedHistoryAndDelayedMediaWhileNativelyScrolling() {
+        prepareWallet(request("config"))
+        val config = request("motion-start")
+        launch(config.get("link").asString).use { activity ->
+            withFailureCapture({ capture("motion-cross-failure") }) {
+                val latest = "Scrolling proof message 23"
+                val message = ui.onNodeWithText(latest)
+                waitText(latest)
+                ui.waitUntil(5_000) { request("motion-held").get("held").asBoolean }
+                val row = hasTestTag("spaces-message") and hasAnyDescendant(hasText(latest))
+                ui.onNode(hasContentDescription("Generated profile picture") and hasAnyAncestor(row)).assertIsDisplayed()
+                val geometryBefore = message.getUnclippedBoundsInRoot()
+                val history = ui.onNode(hasScrollToIndexAction() and hasAnyDescendant(row))
+                val listBounds = history.fetchSemanticsNode().boundsInWindow
+                val record = File(evidence, "motion-cross.mp4")
+                var accepted: JsonObject? = null
+                capture("motion-cross-before")
+                val frames = recordNativeCheckpointTransition(activity, record) {
+                    val from = listBounds.top + listBounds.height * .20f
+                    val to = listBounds.bottom - 15f
+                    assertTrue("The physical gesture needs space to scroll", to - from > listBounds.height * .35f)
+                    val down = SystemClock.uptimeMillis()
+                    fun inject(action: Int, y: Float) {
+                        val event = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, listBounds.center.x, y, 0)
+                        try {
+                            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                            assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true))
+                        } finally { event.recycle() }
+                    }
+                    inject(android.view.MotionEvent.ACTION_DOWN, from)
+                    var position = from
+                    var primary: Throwable? = null
+                    try {
+                        for (step in 1..16) {
+                            position = from + (to - from) * step / 16
+                            inject(android.view.MotionEvent.ACTION_MOVE, position)
+                            if (step == 6) accepted = request("motion-deliver")
+                            SystemClock.sleep(24)
+                        }
+                    } catch (failure: Throwable) { primary = failure; throw failure }
+                    finally { cleanupAfterTest(primary, { inject(android.view.MotionEvent.ACTION_UP, position) }) }
+                    val signed = requireNotNull(accepted)
+                    assertTrue(signed.get("accepted").asString.matches(Regex("[0-9a-f]{128}")))
+                    ui.waitUntil(3_000) {
+                        ui.onAllNodes(hasContentDescription("Profile picture") and
+                            hasAnyAncestor(hasTestTag("spaces-message"))).fetchSemanticsNodes().isNotEmpty()
+                    }
+                    assertFalse(ui.onNodeWithText(signed.get("text").asString).isDisplayed())
+                }
+                capture("motion-cross-reading")
+                click(context.getString(R.string.spaces_latest_messages))
+                waitText(requireNotNull(accepted).get("text").asString)
+                waitText(latest)
+                val after = message.getUnclippedBoundsInRoot()
+                assertEquals("The signed picture keeps the existing body height", geometryBefore.height, after.height)
+                assertEquals(geometryBefore.left, after.left)
+                ui.onNode(hasContentDescription("Profile picture") and hasAnyAncestor(row)).assertIsDisplayed()
+                capture("motion-cross-after")
+                frames.add("independentReceipt", accepted)
+                File(evidence, "motion-cross.json").writeText(frames.toString())
             }
         }
     }

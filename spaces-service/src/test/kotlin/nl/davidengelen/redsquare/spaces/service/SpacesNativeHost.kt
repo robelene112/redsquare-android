@@ -105,8 +105,7 @@ object SpacesNativeHost {
                             }.toString()
                         }) else if (catchUpMode) ({ criteria -> requireNotNull(catchUp).namedCompactOwner(criteria) })
                         else null, profileArchiveResponse = if (catchUpMode) ({ criteria ->
-                            requireNotNull(catchUp).recordViewportProfileQuery(criteria.get("field2")?.asString)
-                            "[]"
+                            requireNotNull(catchUp).profileArchive(criteria.get("field2")?.asString)
                         }) else null)
                     val management = if (managementMode && !governanceMode && !membershipMode) SpacesManagementFixture(client, SpaceClient(requireNotNull(managedMember),
                         "https://saito.davidengelen.nl", service.publicKey, requireNotNull(memberStore), clock) { remote.exchange(it.envelope()) }, peer, categoryMode).also { it.seed() } else null
@@ -204,6 +203,9 @@ object SpacesNativeHost {
                                         "/room-renew" -> requireNotNull(voiceRoom).renew(body)
                                         "/room-signal" -> requireNotNull(voiceRoom).signal(body)
                                         "/room-leave" -> requireNotNull(voiceRoom).leave(body)
+                                        "/catch-up-motion-start" -> requireNotNull(catchUp).prepareMotionReading()
+                                        "/catch-up-motion-held" -> requireNotNull(catchUp).motionPictureRequested()
+                                        "/catch-up-motion-deliver" -> requireNotNull(catchUp).deliverMotionReading()
                                         "/catch-up-config" -> requireNotNull(catchUp).config()
                                         "/catch-up-announcement" -> requireNotNull(catchUp).seedAnnouncement()
                                         "/catch-up-announcement-reply" -> requireNotNull(catchUp).observeAnnouncementReply()

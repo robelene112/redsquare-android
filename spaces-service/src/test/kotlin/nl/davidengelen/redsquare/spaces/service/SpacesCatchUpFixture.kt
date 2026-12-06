@@ -13,6 +13,8 @@ import nl.davidengelen.redsquare.spaces.SpaceProfile
 import nl.davidengelen.redsquare.spaces.SpacePublicReference
 import nl.davidengelen.redsquare.spaces.SpaceVisibility
 import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.time.Clock
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -38,6 +40,10 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
     private var revocableSearchMessage: String? = null
     private var otherSearchSpace: String? = null
     private var compactReading: Pair<String, String>? = null
+    private var motionReading: Pair<String, String>? = null
+    private val motionPictureAsked = CountDownLatch(1)
+    private val motionPictureReady = CountDownLatch(1)
+    @Volatile private var motionPicture: String? = null
     private var announcement: SpaceDestination? = null
     @Volatile private var compactReadingOwner: String? = null
 
@@ -139,6 +145,62 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
         return JsonObject().apply { addProperty("text", text); addProperty("original", original) }
     }
 
+    suspend fun prepareMotionReading(): JsonObject {
+        check(motionReading == null)
+        val community = other.create(SpaceProfile("Scrolling proof Space", visibility = SpaceVisibility.PUBLIC))
+        other.flush(community)
+        val destination = other.selectedChannelId(community)
+        for (member in listOf(sender, second)) {
+            member.openPublic(community)
+            member.joinPublic(community)
+            member.flush(community)
+        }
+        second.refresh(community, channel = destination)
+        repeat(24) { second.send(community, "Scrolling proof message $it", destination) }
+        second.flush(community)
+        motionReading = community to destination
+        val image = java.awt.image.BufferedImage(32, 32, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        image.createGraphics().let { graphics ->
+            try {
+                graphics.color = java.awt.Color(40, 190, 100)
+                graphics.fillRect(0, 0, image.width, image.height)
+            } finally { graphics.dispose() }
+        }
+        val encoded = java.io.ByteArrayOutputStream().use { out ->
+            check(javax.imageio.ImageIO.write(image, "png", out))
+            java.util.Base64.getEncoder().encodeToString(out.toByteArray())
+        }
+        val profile = SaitoTransaction.create(secondWallet, JsonObject().apply {
+            addProperty("module", "Profile"); addProperty("request", "update profile"); addProperty("snapshot", 1)
+            add("data", JsonObject().apply { addProperty("image", "data:image/png;base64,$encoded") })
+        }, clock.millis())
+        motionPicture = JsonObject().apply {
+            addProperty("tx", profile.envelope()); addProperty("field1", "Profile"); addProperty("field2", secondWallet.publicKey)
+        }.let { "[$it]" }
+        return JsonObject().apply { addProperty("link", other.publicLink(community)) }
+    }
+
+    fun profileArchive(author: String?): String {
+        if (author == viewportAuthor.publicKey) viewportProfileQueries.incrementAndGet()
+        val picture = motionPicture?.takeIf { author == secondWallet.publicKey } ?: return "[]"
+        motionPictureAsked.countDown()
+        return if (motionPictureReady.await(10, TimeUnit.SECONDS)) picture else "[]"
+    }
+
+    fun motionPictureRequested() = JsonObject().apply { addProperty("held", motionPictureAsked.count == 0L) }
+
+    suspend fun deliverMotionReading(): JsonObject {
+        check(motionPictureAsked.count == 0L && motionPictureReady.count == 1L)
+        val (community, destination) = checkNotNull(motionReading)
+        val text = "Signed history arrived during scrolling"
+        val original = second.send(community, text, destination)
+        second.flush(community)
+        other.refresh(community, channel = destination)
+        check(other.timeline(community, channel = destination).single { it.id == original }.text == text)
+        motionPictureReady.countDown()
+        return JsonObject().apply { addProperty("accepted", original); addProperty("text", text) }
+    }
+
     suspend fun seedAuthorViewport(): JsonObject {
         val label = "Author viewport proof"
         val readingSpace = other.create(SpaceProfile(label, visibility = SpaceVisibility.PUBLIC))
@@ -166,18 +228,6 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
             addProperty("markerIndex", markerIndex)
         }
     }
-
-    fun recordViewportProfileQuery(author: String?) {
-        if (author == viewportAuthor.publicKey) viewportProfileQueries.incrementAndGet()
-    }
-
-    fun namedCompactOwner(criteria: JsonObject): String = JsonObject().apply {
-        val owner = compactReadingOwner
-        if (owner != null && criteria.get("request").asString == "registry query" &&
-            criteria.getAsJsonArray("keys").any { it.asString == owner }) {
-            addProperty(owner, "ProtocolArchiveCoordinatorOfTheCommunity@saito")
-        }
-    }.toString()
 
     fun viewportAuthorQueries(registryQueries: List<JsonObject>) = JsonObject().apply {
         addProperty("profile", viewportProfileQueries.get())

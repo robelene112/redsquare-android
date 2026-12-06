@@ -1129,6 +1129,26 @@ try:
             'routeViewport': observe_route_viewport('announcement-member-channel', 'announcement-reply-with-ime',
                                                     'announcement-confirmed-thread'),
         }, indent=2))
+    elif catch_up_mode and route_viewport_id == 'V04':
+        reset_disposable_baseline()
+        prepare_route_viewport()
+        motion = instrument('receivesSignedHistoryAndDelayedMediaWhileNativelyScrolling',
+                            'motion-cross.txt', peer_port, control_port)
+        motion.wait(timeout=100)
+        if motion.returncode or not re.search(r'^OK \(1 test\)\s*$', (evidence / 'motion-cross.txt').read_text(), re.M):
+            raise RuntimeError('The V04 native scroll, delayed media and incoming history did not finish')
+        outcome = json.loads(adb('exec-out', 'run-as', pkg, 'cat', f'cache/{folder}/motion-cross.json').stdout)
+        if outcome['checkpointFrames'] < 1 or len(outcome['decodedOriginalFrames']) < 15 or len(outcome['independentReceipt']['accepted']) != 128:
+            raise RuntimeError('Missing actual motion frames or the independently accepted original')
+        command(control_port, 'stop')
+        host.wait(timeout=15)
+        if host.returncode:
+            raise RuntimeError('Owned motion fixture failed to close')
+        (evidence / 'journey-outcome.json').write_text(json.dumps({
+            'source': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo).decode().strip(),
+            'nativeTerminalPasses': 1, 'motion': outcome,
+            'routeViewport': observe_route_viewport('motion-cross-before', 'motion-cross-reading', 'motion-cross-after'),
+        }, indent=2))
     elif catch_up_mode:
         reset_disposable_baseline()
         android17 = os.environ['TEST_DEVICE_API'].startswith('37')
