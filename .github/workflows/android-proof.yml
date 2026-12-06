@@ -59,7 +59,7 @@ on:
         options: [ubuntu-24.04, ubuntu-22.04]
         default: ubuntu-24.04
       source_ref:
-        description: Exact source override, paired:<commit> / paired:self, record-scale-reference, or viewport-matrix
+        description: Exact source override, paired:<commit> / paired:self, record-scale-reference, or viewport-matrix[:V01]
         type: string
         default: ''
       scope:
@@ -113,7 +113,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: android-proof-${{ github.ref }}-${{ inputs.scope || 'source' }}${{ inputs.android17_16kb && '-16kb' || '' }}${{ inputs.spaces_private_management && format('-private-{0}', inputs.spaces_private_management_case || 'process') || '' }}${{ inputs.spaces_category_management && '-categories' || '' }}${{ inputs.spaces_conversation_overlays && '-conversation' || '' }}${{ inputs.spaces_rooms && '-rooms' || '' }}${{ inputs.spaces_files && '-files' || '' }}${{ inputs.spaces_articles && '-articles' || '' }}${{ inputs.spaces_protected_chat && '-protected-chat' || '' }}${{ inputs.spaces_catch_up && '-catch-up' || '' }}${{ startsWith(inputs.source_ref, 'paired:') && '-scale-paired' || inputs.spaces_scale_smoke && '-scale-calibration' || '' }}${{ inputs.spaces_scale_full && '-scale-full' || '' }}${{ inputs.source_ref == 'viewport-matrix' && '-viewport-matrix' || '' }}${{ startsWith(inputs.scope, 'candidate-update') && format('-from-{0}', inputs.candidate_reference_version || '83') || '' }}
+  group: android-proof-${{ github.ref }}-${{ inputs.scope || 'source' }}${{ inputs.android17_16kb && '-16kb' || '' }}${{ inputs.spaces_private_management && format('-private-{0}', inputs.spaces_private_management_case || 'process') || '' }}${{ inputs.spaces_category_management && '-categories' || '' }}${{ inputs.spaces_conversation_overlays && '-conversation' || '' }}${{ inputs.spaces_rooms && '-rooms' || '' }}${{ inputs.spaces_files && '-files' || '' }}${{ inputs.spaces_articles && '-articles' || '' }}${{ inputs.spaces_protected_chat && '-protected-chat' || '' }}${{ inputs.spaces_catch_up && '-catch-up' || '' }}${{ startsWith(inputs.source_ref, 'paired:') && '-scale-paired' || inputs.spaces_scale_smoke && '-scale-calibration' || '' }}${{ inputs.spaces_scale_full && '-scale-full' || '' }}${{ startsWith(inputs.source_ref, 'viewport-matrix') && format('-{0}', inputs.source_ref) || '' }}${{ startsWith(inputs.scope, 'candidate-update') && format('-from-{0}', inputs.candidate_reference_version || '83') || '' }}
   cancel-in-progress: true
 jobs:
   native-proof:
@@ -132,7 +132,8 @@ jobs:
       SPACES_ROOMS: ${{ inputs.spaces_rooms && 'true' || 'false' }}
       SPACES_FILES: ${{ inputs.spaces_files && 'true' || 'false' }}
       SPACES_ARTICLES: ${{ inputs.spaces_articles && 'true' || 'false' }}
-      SPACES_ROUTE_VIEWPORT: ${{ inputs.source_ref == 'viewport-matrix' && 'true' || 'false' }}
+      SPACES_ROUTE_VIEWPORT: ${{ (inputs.source_ref == 'viewport-matrix' || inputs.source_ref == 'viewport-matrix:V01') && 'true' || 'false' }}
+      SPACES_ROUTE_VIEWPORT_CASE: ${{ inputs.source_ref == 'viewport-matrix:V01' && 'V01' || '' }}
       SPACES_CONVERSATION_OVERLAYS: ${{ inputs.spaces_conversation_overlays && 'true' || 'false' }}
       SPACES_PROTECTED_CHAT: ${{ inputs.spaces_protected_chat && 'true' || 'false' }}
       SPACES_STARTUP_TRACE: ${{ inputs.spaces_startup_trace && 'true' || 'false' }}
@@ -195,7 +196,7 @@ jobs:
           esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ (startsWith(inputs.source_ref, 'paired:') || inputs.source_ref == 'record-scale-reference' || inputs.source_ref == 'viewport-matrix') && github.sha || inputs.source_ref || github.sha }}
+          ref: ${{ (startsWith(inputs.source_ref, 'paired:') || inputs.source_ref == 'record-scale-reference' || inputs.source_ref == 'viewport-matrix' || inputs.source_ref == 'viewport-matrix:V01') && github.sha || inputs.source_ref || github.sha }}
           persist-credentials: false
           # Retained native evidence is not a build or test input.
           sparse-checkout-cone-mode: false
