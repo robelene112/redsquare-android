@@ -21,6 +21,10 @@ internal object RegistryAuthority {
         return forPeer(endpoint, intent.getBooleanExtra("usernameFixtureRegistrar", false))
     }
 
+    fun ownedBrowserCacheFixture(intent: Intent, endpoint: String): Boolean =
+        BuildConfig.DEBUG && Build.HARDWARE in listOf("ranchu", "goldfish") && loopback(endpoint) &&
+            intent.getBooleanExtra("registryBrowserCacheFixture", false)
+
     fun forPeer(endpoint: String, fixtureRegistrar: Boolean = false): String {
         if (!BuildConfig.DEBUG || Build.HARDWARE !in listOf("ranchu", "goldfish") ||
             !fixtureRegistrar) return SaitoRegistry.REGISTRAR

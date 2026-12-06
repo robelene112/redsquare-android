@@ -12,6 +12,9 @@ import java.io.File
 import java.nio.file.Files
 import java.security.KeyStore
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -44,6 +47,69 @@ class NameDirectoryRecoveryTest {
 
     @Test fun aRejectedBatchCanRecoverAnUnaffectedDirectoryName() = withAuthorViewport {
         recoverBatch(selectedNode = false, rejectBatch = true)
+    }
+
+    @Test fun visibleSnapshotIsOnlyALabelUntilTheTargetedReadAndSignedProofArrive() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val reference = instrumentation.context.assets.open("native-registry-reference.json").bufferedReader().use {
+            JsonParser.parseReader(it).asJsonObject
+        }
+        val archive = instrumentation.context.assets.open("native-feed-reference.json").bufferedReader().use {
+            JsonParser.parseReader(it).asJsonObject.getAsJsonObject("archiveRow")
+        }
+        val author = archive.get("field2").asString
+        val rows = reference.getAsJsonArray("rows")
+        val verified = rows.first().asJsonObject.get("identifier").asString
+        val snapshot = "BrowserDisplay7@saito"
+        val answerTargetedRead = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(2)
+        lateinit var peer: ControlledFeedPeer
+        val proof = RegisteredNameStore(context, author, reference.get("registrar").asString)
+        val evidence = File(context.cacheDir, "name-directory-recovery-evidence")
+        try {
+            withAppFrameFixture("snapshot-then-proof", evidence.name, feedRows = "[$archive]",
+                registryBrowserCacheFixture = true,
+                configurePeer = { peer = it; it.registryResponseExecutor = executor },
+                registryResponse = { request ->
+                    when (request.get("request").asString) {
+                        "cached keys" -> JsonObject().apply { addProperty(author, snapshot) }.toString()
+                        "registry query" -> {
+                            check(answerTargetedRead.await(11, TimeUnit.SECONDS))
+                            JsonObject().apply {
+                                if (request.getAsJsonArray("keys").any { it.asString == author }) addProperty(author, verified)
+                            }.toString()
+                        }
+                        "registry namecheck" -> {
+                            assertEquals(verified, request.get("identifier").asString)
+                            rows.toString()
+                        }
+                        else -> error("Unexpected Registry request")
+                    }
+                }) {
+                try {
+                    ui.waitUntil(15_000) { ui.onNodeWithText("Later").isDisplayed() }
+                    ui.onNodeWithText("Later").performClick()
+                    val displayed = ui.onNode(hasText(snapshot) and hasContentDescription("View profile for $snapshot"))
+                    ui.waitUntil(8_000) { displayed.isDisplayed() }
+                    assertEquals(1, peer.registryQueries.count { it.get("request").asString == "cached keys" })
+                    assertTrue(peer.registryQueries.none { it.get("request").asString == "registry namecheck" })
+                    assertNull(proof.load())
+                    captureNativeScreen(evidence.resolve("browser-display-before-proof.png"))
+                } finally { answerTargetedRead.countDown() }
+                val confirmed = ui.onNode(hasText(verified) and hasContentDescription("View profile for $verified"))
+                ui.waitUntil(10_000) { confirmed.isDisplayed() && proof.load()?.name?.publicKey == author }
+                assertEquals(verified, proof.load()?.name?.identifier)
+                assertEquals(SaitoBackend.OWNER, proof.load()?.backend)
+                assertEquals(listOf(verified), peer.registryQueries.filter {
+                    it.get("request").asString == "registry namecheck"
+                }.map { it.get("identifier").asString })
+                captureNativeScreen(evidence.resolve("targeted-registry-proof.png"))
+            }
+        } finally {
+            answerTargetedRead.countDown()
+            executor.shutdownNow()
+        }
     }
 
     @Test fun webRegistryCacheResolvesAuthorsWithoutAReverseLookupReply() = runBlocking {

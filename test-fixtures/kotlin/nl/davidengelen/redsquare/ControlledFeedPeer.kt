@@ -112,6 +112,7 @@ internal class ControlledFeedPeer(@Volatile var rows: String,
     val vaultRequests = java.util.concurrent.CopyOnWriteArrayList<nl.davidengelen.redsquare.saito.SignedSaitoMessage>()
     @Volatile var registryFallbackBeforeNamecheck = false
     @Volatile var withholdRegistryReply: ((com.google.gson.JsonObject) -> Boolean)? = null
+    @Volatile var registryResponseExecutor: java.util.concurrent.Executor? = null
     val registryFallbackPairsSent = java.util.concurrent.atomic.AtomicInteger()
     @Volatile var disconnectAfterTransaction = false
     @Volatile var withholdCloseReplies = false
@@ -562,15 +563,21 @@ internal class ControlledFeedPeer(@Volatile var rows: String,
                             }
                             registryRequests.add(AuthenticatedRegistryQuery(authenticatedKey, criteria.deepCopy()))
                             if (withholdRegistryReply?.invoke(criteria) == true) return
-                            val response = registryResponse?.invoke(criteria) ?:
-                                if (criteria.get("request").asString == "registry query") "{}" else "{\"err\":\"no response\"}"
-                            val prefix = byteArrayOf(13) + frame.copyOfRange(1, 5)
-                            if (registryFallbackBeforeNamecheck && criteria.get("request").asString == "registry namecheck") {
-                                // Same callback index and order observed on the public registrar relay.
-                                check(webSocket.send((prefix + "{\"err\":\"no response\"}".toByteArray()).toByteString()))
-                                check(webSocket.send((prefix + response.toByteArray()).toByteString()))
-                                registryFallbackPairsSent.incrementAndGet()
-                            } else webSocket.send((prefix + response.toByteArray()).toByteString())
+                            val respond = Runnable {
+                                try {
+                                    val response = registryResponse?.invoke(criteria) ?:
+                                        if (criteria.get("request").asString == "registry query") "{}" else "{\"err\":\"no response\"}"
+                                    val prefix = byteArrayOf(13) + frame.copyOfRange(1, 5)
+                                    if (registryFallbackBeforeNamecheck && criteria.get("request").asString == "registry namecheck") {
+                                        // Same callback index and order observed on the public registrar relay.
+                                        check(webSocket.send((prefix + "{\"err\":\"no response\"}".toByteArray()).toByteString()))
+                                        check(webSocket.send((prefix + response.toByteArray()).toByteString()))
+                                        registryFallbackPairsSent.incrementAndGet()
+                                    } else webSocket.send((prefix + response.toByteArray()).toByteString())
+                                } catch (problem: Throwable) { recordFailure(problem) }
+                            }
+                            val executor = registryResponseExecutor
+                            if (executor == null) respond.run() else executor.execute(respond)
                             return
                         }
                         require(body.get("request").asString == "archive")

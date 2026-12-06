@@ -1101,7 +1101,8 @@ class MainActivity : ComponentActivity() {
                                                 CompositionLocalProvider(LocalPostNavigation provides postNavigation,
                                                     LocalRegistryAuthority provides RegistryAuthority.fromIntent(intent, feedEndpoint)) {
                                                     RegisteredIdentityScope(wallet, feedEndpoint, selected,
-                                                        RegistryAuthority.directoryPeer(intent, feedEndpoint).takeIf { nameDirectoryEnabled == true }) {
+                                                        RegistryAuthority.directoryPeer(intent, feedEndpoint).takeIf { nameDirectoryEnabled == true },
+                                                        ownedBrowserCacheFixture = RegistryAuthority.ownedBrowserCacheFixture(intent, feedEndpoint)) {
                                                         val protectedInvitation = pendingProtectedInvitation
                                                             ?.takeIf { it.owner == wallet?.publicKey && it.backend == selected }
                                                         FeedScreen(wallet, failed, feedEndpoint, selected,

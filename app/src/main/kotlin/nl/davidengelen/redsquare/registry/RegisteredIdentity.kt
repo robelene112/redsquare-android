@@ -25,13 +25,14 @@ internal fun registeredNameIsCurrent(saved: RegisteredNameStore.Saved, backend: 
 /** One wallet/backend scope shares labels across navigation and batches visible authors. */
 @Composable
 internal fun RegisteredIdentityScope(wallet: SaitoWallet?, endpoint: String, backend: SaitoBackend,
-    directoryEndpoint: String? = null, content: @Composable () -> Unit) {
+    directoryEndpoint: String? = null, ownedBrowserCacheFixture: Boolean = false, content: @Composable () -> Unit) {
     val context = LocalContext.current.applicationContext
     val registrar = LocalRegistryAuthority.current
     val scope = rememberCoroutineScope()
-    val identities = remember(wallet, endpoint, backend, registrar, directoryEndpoint) {
+    val identities = remember(wallet, endpoint, backend, registrar, directoryEndpoint, ownedBrowserCacheFixture) {
         val lifetime = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
-        RegisteredIdentities(context, wallet, endpoint, backend, registrar, lifetime, directoryEndpoint)
+        RegisteredIdentities(context, wallet, endpoint, backend, registrar, lifetime, directoryEndpoint,
+            endpoint == SaitoBackend.OFFICIAL.peerUrl || ownedBrowserCacheFixture)
     }
     DisposableEffect(identities) { onDispose { identities.close() } }
     LaunchedEffect(identities) { identities.discover() }
@@ -80,6 +81,7 @@ private class RegisteredIdentities(
     private val registrar: String,
     private val scope: CoroutineScope,
     private val directoryEndpoint: String?,
+    selectedBrowserSnapshot: Boolean,
 ) {
     val labels = mutableStateMapOf<String, RegisteredIdentityLabel>()
     val directoryLabels = mutableStateMapOf<String, RegisteredIdentityLabel>()
@@ -88,9 +90,9 @@ private class RegisteredIdentities(
     private val visible = mutableMapOf<String, Int>()
     private val directoryRetry = VisibleNameRetry(scope, { it in visible && it !in labels }, ::requestDirectory)
     private val selectedRetry = VisibleNameRetry(scope, { it in visible && it !in labels }, ::request)
-    private val selectedBrowserCache = if (endpoint == SaitoBackend.OFFICIAL.peerUrl) RegistryBrowserCache() else null
+    private val selectedBrowserCache = if (selectedBrowserSnapshot) RegistryBrowserCache() else null
     private val directoryBrowserCache = if (directoryEndpoint == SaitoBackend.OFFICIAL.peerUrl) {
-        selectedBrowserCache ?: RegistryBrowserCache()
+        selectedBrowserCache?.takeIf { endpoint == directoryEndpoint } ?: RegistryBrowserCache()
     } else null
     private val displayStores = buildMap {
         wallet?.publicKey?.let { owner ->
