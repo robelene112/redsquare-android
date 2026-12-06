@@ -1,11 +1,18 @@
 package nl.davidengelen.redsquare.spaces
 
+import android.annotation.SuppressLint
 import android.content.Intent
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.os.Trace
 import android.util.Log
+import android.view.Choreographer
+import android.view.FrameMetrics
 import android.view.View
 import android.view.ViewTreeObserver
+import android.view.Window
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -78,12 +85,38 @@ internal object SpacesScaleMeasurement {
 
     fun detachAnchorRow(row: AnchorRow) { if (visibleRows[row.record] === row) visibleRows.remove(row.record) }
 
-    private class AnchorProbe(val trial: Int, val record: Int, val view: View) : ViewTreeObserver.OnPreDrawListener {
+    private class AnchorProbe(val trial: Int, val record: Int, private val window: Window) : ViewTreeObserver.OnPreDrawListener {
         private class DrawnGeometry(var value: String? = null)
+        val view: View = window.decorView
         private var sequence = 0
         private var currentDraw: DrawnGeometry? = null
         var checkpoint = false
         var scrollDisplacement = 0.0
+        private val observeRenderMetrics = record == 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
+        private val metricsListener = Window.OnFrameMetricsAvailableListener { _, metrics, dropped ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) logRenderMetrics(metrics, dropped)
+        }
+
+        fun attach() {
+            view.viewTreeObserver.addOnPreDrawListener(this)
+            if (observeRenderMetrics) {
+                window.addOnFrameMetricsAvailableListener(metricsListener, Handler(Looper.getMainLooper()))
+            }
+        }
+
+        fun detach() {
+            view.viewTreeObserver.removeOnPreDrawListener(this)
+            if (observeRenderMetrics) window.removeOnFrameMetricsAvailableListener(metricsListener)
+        }
+
+        @androidx.annotation.RequiresApi(Build.VERSION_CODES.BAKLAVA)
+        @SuppressLint("WrongConstant") // The public API constant is valid even when omitted by the metric IntDef.
+        private fun logRenderMetrics(metrics: FrameMetrics, dropped: Int) {
+            val token = metrics.getMetric(FrameMetrics.FRAME_TIMELINE_VSYNC_ID)
+            val intended = metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
+            val vsync = metrics.getMetric(FrameMetrics.VSYNC_TIMESTAMP)
+            Log.i(tag, "scroll-render-metrics $trial $token $intended $vsync $dropped")
+        }
 
         private fun scrollGeometry(list: LazyListState): String {
             // A prefetched or retained item can keep attached coordinates from its
@@ -118,11 +151,19 @@ internal object SpacesScaleMeasurement {
                 // Never attribute the previous frame's geometry to this draw.
                 viewportNode?.invalidateDraw()
                 val started = SystemClock.elapsedRealtimeNanos()
+                val frameTime = if (observeRenderMetrics) {
+                    try {
+                        Choreographer.getInstance().frameTimeNanos
+                    } catch (_: IllegalStateException) {
+                        0L
+                    }
+                } else 0L
                 val last = checkpoint
                 checkpoint = false
                 observer.registerFrameCommitCallback {
                     val geometry = draw.value ?: missing
                     Log.i(tag, "$mode $trial $frame $started ${SystemClock.elapsedRealtimeNanos()} $last $geometry")
+                    if (frameTime > 0) Log.i(tag, "scroll-geometry-vsync $trial $frame $frameTime")
                 }
             } finally {
                 Trace.endSection()
@@ -134,17 +175,18 @@ internal object SpacesScaleMeasurement {
             ?.takeUnless { it.isEmpty }
     }
 
-    fun anchorIntent(intent: Intent, view: View): Boolean {
+    fun anchorIntent(intent: Intent, window: Window): Boolean {
         if (intent.action != anchorAction) return false
+        val view = window.decorView
         when (intent.getStringExtra("operation")) {
             "arm" -> {
                 val trial = intent.getIntExtra("trial", -1)
                 val record = intent.getIntExtra("record", -1)
                 if (trial in 0..5 && record in 1..10_000 || trial == 6 && record == 0) {
                     stopAnchorProbe(view)
-                    AnchorProbe(trial, record, view).also {
+                    AnchorProbe(trial, record, window).also {
                         anchorProbe = it
-                        view.viewTreeObserver.addOnPreDrawListener(it)
+                        it.attach()
                     }
                     view.invalidate()
                 }
@@ -159,7 +201,7 @@ internal object SpacesScaleMeasurement {
 
     fun stopAnchorProbe(view: View) {
         val probe = anchorProbe?.takeIf { it.view === view } ?: return
-        view.viewTreeObserver.removeOnPreDrawListener(probe)
+        probe.detach()
         watchedReply.set(null)
         anchorProbe = null
     }

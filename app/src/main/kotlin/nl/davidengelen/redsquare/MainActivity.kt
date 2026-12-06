@@ -161,7 +161,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (BuildConfig.SPACES_SCALE_FIXTURE &&
-            nl.davidengelen.redsquare.spaces.SpacesScaleMeasurement.anchorIntent(intent, window.decorView)) return
+            nl.davidengelen.redsquare.spaces.SpacesScaleMeasurement.anchorIntent(intent, window)) return
         // Preserve the original launch configuration, including controlled peer endpoints.
         if (incomingVaultFiles.receive(this, intent)) return
         val space = nl.davidengelen.redsquare.spaces.SpacesLaunchRoutes.from(intent)
