@@ -65,13 +65,14 @@ class SpacesJourneyTest {
                     val confirm = ui.onNode(hasText("Join chat") and hasClickAction())
                     ui.waitUntil(25_000) { confirm.isDisplayed() }
                     ui.onNodeWithText("Protected native conversation").assertIsDisplayed()
-                    val original = intArrayOf(0)
-                    activity.onActivity { original[0] = System.identityHashCode(it) }
+                    val device = UiDevice.getInstance(instrumentation)
+                    var originalActivity = 0
+                    activity.onActivity { originalActivity = System.identityHashCode(it) }
                     fun waitForOrientation(orientation: Int) = ui.waitUntil(10_000) {
                         var observed = 0
                         activity.onActivity {
                             observed = it.resources.configuration.orientation
-                            assertEquals(original[0], System.identityHashCode(it))
+                            assertEquals(originalActivity, System.identityHashCode(it))
                         }
                         observed == orientation
                     }
