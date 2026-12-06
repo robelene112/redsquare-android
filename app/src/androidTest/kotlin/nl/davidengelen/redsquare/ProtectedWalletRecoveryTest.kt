@@ -79,6 +79,7 @@ class ProtectedWalletRecoveryTest {
                     ui.onNode(hasSetTextAction() and hasText("Repeat passphrase")).performTextInput(phrase)
                     androidx.test.espresso.Espresso.closeSoftKeyboard()
                     ui.onNode(hasText("Choose file") and hasClickAction()).assertIsEnabled().performClick()
+                    if (missingHistory) rotateAndroid10Picker(device)
                     chooseTestBackup(device, filename)
                     enterRealSystemPin(device)
                     ui.waitUntil(15_000) { ui.onNodeWithText("Wallet backup saved").isDisplayed() }
@@ -100,6 +101,7 @@ class ProtectedWalletRecoveryTest {
                     ui.openWallet()
                     assertEquals(wallet.publicKey, displayedWalletAddress(ui))
                     ui.onNode(hasText("Import wallet") and hasClickAction()).performScrollTo().assertIsEnabled().performClick()
+                    if (missingHistory) rotateAndroid10Picker(device)
                     pickAndReachUnlock(device, filename)
                     val field = ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
                     val confirm = ui.onNode(hasText("Unlock backup") and hasClickAction())
@@ -135,6 +137,18 @@ class ProtectedWalletRecoveryTest {
             device.executeShellCommand("locksettings clear --old $EXPORT_TEST_PIN --user 0")
             removeFixtureArchive()
         }
+    }
+
+    private fun rotateAndroid10Picker(device: UiDevice) {
+        if (android.os.Build.VERSION.SDK_INT != 29) return
+        assertTrue(device.wait(Until.hasObject(By.pkg("com.android.documentsui").depth(0)), 8_000))
+        try {
+            device.executeShellCommand("settings put system user_rotation 0")
+            ui.waitUntil(5_000) { device.displayWidth < device.displayHeight }
+        } finally {
+            device.executeShellCommand("settings put system user_rotation 1")
+        }
+        ui.waitUntil(5_000) { device.displayWidth > device.displayHeight }
     }
 
     private fun pickAndReachUnlock(device: UiDevice, filename: String) {
