@@ -62,6 +62,7 @@ class SpacesCatchUpJourneyTest {
         val fixture = request("compact-reading")
         val name = "ProtocolArchiveCoordinatorOfTheCommunity@saito"
         val role = context.getString(R.string.spaces_role_owner)
+        val community = ui.onNode(hasContentDescription("Open Compact reading proof") and hasClickAction())
         val badge = ui.onNodeWithContentDescription("Unread activity", useUnmergedTree = true)
         launch(fixture.get("link").asString).use {
             withFailureCapture({ capture("landscape-identity-failure") }) {
@@ -82,13 +83,18 @@ class SpacesCatchUpJourneyTest {
                 val switcher = ui.onNodeWithContentDescription("Switch Space or channel")
                 ui.waitUntil(8_000) { switcher.isDisplayed() }
                 switcher.performTouchInput { click() }
-                click("Back to your communities")
-                waitText("Compact reading proof")
+                val pane = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, context.getString(R.string.spaces_navigation_panel))
+                val drawer = ui.onNode(hasScrollToNodeAction() and hasAnyAncestor(pane))
+                val back = hasText(context.getString(R.string.spaces_back)) and hasClickAction() and hasAnyAncestor(pane)
+                ui.waitUntil(8_000) { drawer.isDisplayed() }
+                drawer.performScrollToNode(back)
+                ui.onNode(back).assertIsDisplayed().performTouchInput { click() }
+                ui.waitUntil(8_000) { !drawer.isDisplayed() && community.isDisplayed() }
                 ui.waitUntil(15_000) { !badge.isDisplayed() }
                 val delivered = request("compact-reading-latest")
                 ui.waitUntil(20_000) { badge.isDisplayed() }
                 capture("landscape-community-unread-badge")
-                click("Compact reading proof")
+                community.assertIsDisplayed().performTouchInput { click() }
                 waitText(delivered.get("text").asString)
                 File(evidence, "landscape-unread-original.json").writeText(delivered.toString())
             }
@@ -104,7 +110,7 @@ class SpacesCatchUpJourneyTest {
         val switcher = ui.onNodeWithContentDescription("Switch Space or channel")
         val send = ui.onNodeWithContentDescription(context.getString(R.string.spaces_send))
         val editor = ui.onNode(hasSetTextAction() and isEnabled())
-        val back = ui.onNodeWithContentDescription(context.getString(R.string.spaces_back_to_channel))
+        val back = ui.onNode(hasText(context.getString(R.string.spaces_back_to_channel)) and hasClickAction())
         launch(fixture.get("link").asString).use {
             withFailureCapture({ capture("announcement-viewport-failure") }) {
                 ui.waitUntil(20_000) { switcher.isDisplayed() }
