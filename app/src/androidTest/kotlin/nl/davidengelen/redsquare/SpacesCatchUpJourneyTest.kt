@@ -620,8 +620,6 @@ class SpacesCatchUpJourneyTest {
                 var accepted: JsonObject? = null
                 val touchReceipt = JsonObject()
                 val latestButton = ui.onNodeWithText(context.getString(R.string.spaces_latest_messages))
-                val newActivity = ui.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
-                    context.getString(R.string.spaces_newer_messages_available)))
                 val signedPictures = ui.onAllNodes(hasContentDescription("Profile picture") and
                     hasAnyAncestor(hasTestTag("spaces-message")))
                 fun profilePictureShown() = signedPictures.fetchSemanticsNodes().any { !it.boundsInRoot.isEmpty }
@@ -654,15 +652,26 @@ class SpacesCatchUpJourneyTest {
                                 // Hold the finger at a known position while both remote changes arrive.
                                 // At this point no further touch displacement can explain a jump.
                                 ui.waitUntil(1_500) { latestButton.isDisplayed() }
-                                newActivity.assertDoesNotExist()
                                 assertFalse(profilePictureShown())
                                 val before = visibleBodies()
                                 assertTrue("At least two known messages must remain visible for the crossing", before.size >= 2)
                                 touchReceipt.addProperty("lastMotionBeforeArrivalNs", SystemClock.elapsedRealtimeNanos())
-                                accepted = request("motion-deliver")
-                                assertTrue(requireNotNull(accepted).get("accepted").asString.matches(Regex("[0-9a-f]{128}")))
-                                ui.waitUntil(5_500) { newActivity.isDisplayed() && profilePictureShown() }
-                                touchReceipt.addProperty("bothEffectsVisibleNs", SystemClock.elapsedRealtimeNanos())
+                                val receipt = request("motion-deliver").also { accepted = it }
+                                val id = receipt.get("accepted").asString
+                                val text = receipt.get("text").asString
+                                val author = receipt.get("author").asString
+                                assertTrue(id.matches(Regex("[0-9a-f]{128}")))
+                                readSavedSpaces(config.get("service").asString) { client ->
+                                    val space = config.get("space").asString
+                                    val channel = config.get("channel").asString
+                                    ui.waitUntil(5_500) {
+                                        val received = client.message(space, id, channel)
+                                        received?.position != null && !received.pending && received.text == text &&
+                                            received.author == author && profilePictureShown()
+                                    }
+                                }
+                                touchReceipt.addProperty("arrivalsObservedNs", SystemClock.elapsedRealtimeNanos())
+                                touchReceipt.addProperty("nativeAcceptedRecord", id)
                                 val after = visibleBodies()
                                 val common = before.keys intersect after.keys
                                 assertTrue("The signed arrivals keep neighboring messages in view", common.size >= 2)
@@ -1074,14 +1083,18 @@ class SpacesCatchUpJourneyTest {
         } finally { Intents.release() }
     }
 
-    private fun savedViewportDraft(config: JsonObject): String {
+    private fun savedViewportDraft(config: JsonObject): String = readSavedSpaces(config.get("service").asString) {
+        it.draft(config.get("space").asString, config.get("channel").asString)
+    }
+
+    private fun <T> readSavedSpaces(service: String, read: (SpaceClient) -> T): T {
         val wallet = AndroidWalletStore(context).loadExisting()
         val peer = "ws://127.0.0.1:${argument("spacesPeerPort")}/wsopen"
-        val service = config.get("service").asString
         return AndroidSpaceClientStore(context, wallet.publicKey, "${SaitoBackend.OWNER}:$peer", service).use { store ->
             check(store.hasStorage())
-            SpaceClient(wallet, SaitoBackend.OWNER.webUrl, service, store, Clock.systemUTC()) { error("No draft checkpoint transport") }
-                .draft(config.get("space").asString, config.get("channel").asString)
+            read(SpaceClient(wallet, SaitoBackend.OWNER.webUrl, service, store, Clock.systemUTC()) {
+                error("Saved Spaces evidence uses only this device's store")
+            })
         }
     }
 

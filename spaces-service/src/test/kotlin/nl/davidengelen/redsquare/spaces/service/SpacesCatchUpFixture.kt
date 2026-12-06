@@ -177,7 +177,12 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
         motionPicture = JsonObject().apply {
             addProperty("tx", profile.envelope()); addProperty("field1", "Profile"); addProperty("field2", secondWallet.publicKey)
         }.let { "[$it]" }
-        return JsonObject().apply { addProperty("link", other.publicLink(community)) }
+        return JsonObject().apply {
+            addProperty("link", other.publicLink(community))
+            addProperty("service", authority)
+            addProperty("space", community)
+            addProperty("channel", destination)
+        }
     }
 
     fun profileArchive(author: String?): String {
@@ -198,7 +203,9 @@ internal class SpacesCatchUpFixture(private val root: Path, node: SaitoWallet, p
         other.refresh(community, channel = destination)
         check(other.timeline(community, channel = destination).single { it.id == original }.text == text)
         motionPictureReady.countDown()
-        return JsonObject().apply { addProperty("accepted", original); addProperty("text", text) }
+        return JsonObject().apply {
+            addProperty("accepted", original); addProperty("text", text); addProperty("author", secondWallet.publicKey)
+        }
     }
 
     suspend fun seedAuthorViewport(): JsonObject {
