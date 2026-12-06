@@ -148,7 +148,7 @@ class SpacesCatchUpJourneyTest {
                 }
                 assertTrue(accepted.get("onlyOwnerAnnouncement").asBoolean)
                 val published = ui.onNode(hasTestTag("spaces-message") and
-                    hasAnyDescendant(hasText("A corrected reply from a member")))
+                    hasAnyDescendant(hasText(reply)))
                 val stillPending = hasText(context.getString(R.string.spaces_unconfirmed))
                 ui.waitUntil(10_000) { published.isDisplayed() &&
                     ui.onAllNodes(stillPending).fetchSemanticsNodes().isEmpty() }
