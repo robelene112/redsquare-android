@@ -63,6 +63,21 @@ jobs:
           last = ') AS BLOB)) AS result'
           assert original.count(last) == 1
           extra = '''
+            , 'reactionWindows', (SELECT json_group_array(json_object(
+                'startNs', r.ts, 'durationMs', r.dur/1e6,
+                'longAppSlices', (SELECT json_group_array(json_object(
+                  'thread', span.thread, 'name', span.name, 'offsetMs', (span.ts-r.ts)/1e6,
+                  'durationMs', span.dur/1e6))
+                FROM (SELECT tr.name AS thread,s.name,s.ts,s.dur
+                  FROM slice s JOIN thread_track tt ON tt.id=s.track_id
+                  JOIN thread tr ON tr.utid=tt.utid
+                  WHERE tr.upid IN app AND s.ts < r.ts+r.dur AND s.ts+s.dur > r.ts
+                    AND s.dur>12000000 AND s.name<>'Spaces fixture reaction' ORDER BY s.dur DESC LIMIT 20) span),
+                'appFramesOver50Ms', (SELECT json_group_array(json_object(
+                  'startNs', f.ts, 'durationMs', max(f.dur,f.ts+f.dur-coalesce(f.expected,f.ts))/1e6))
+                FROM frames f WHERE f.ts < r.ts+r.dur AND f.ts+f.dur > r.ts
+                  AND max(f.dur,f.ts+f.dur-coalesce(f.expected,f.ts))>50000000)))
+              FROM (SELECT ts,dur FROM slice WHERE name='Spaces fixture reaction' AND dur>0 ORDER BY ts) r)
             , 'heapMalformedProcesses', (SELECT json_group_array(json_object(
                 'upid', s.idx, 'pid', p.pid, 'name', p.name, 'isMeasuredApp', p.upid IN app,
                 'discardedSamples', s.value,
@@ -113,6 +128,9 @@ jobs:
           native = json.loads(bytes.fromhex(row['result']))
           malformed = native.pop('heapMalformedProcesses')
           longest = native.pop('longestAppFrames')
+          reactions = native.pop('reactionWindows')
+          assert len(reactions) == 6, reactions
+          Path('replay/reaction-windows.json').write_text(json.dumps(reactions, indent=2) + '\n')
           Path('replay/longest-app-frames.json').write_text(json.dumps(longest, indent=2) + '\n')
           Path('replay/malformed-heap-context.json').write_text(json.dumps(malformed, indent=2) + '\n')
           print('Malformed heap sample attribution:', json.dumps(malformed))
