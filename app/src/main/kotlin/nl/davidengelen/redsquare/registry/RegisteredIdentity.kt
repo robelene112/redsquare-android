@@ -229,14 +229,17 @@ private class RegisteredIdentities(
         saved.forEach { showDirectoryLabel(it, cached) }
     }
 
+    private suspend fun receiveBrowserLabels(labels: RegistryBrowserLabels, origin: IdentityNameOrigin) =
+        receiveDirectoryLabels(labels.names, origin, labels.checkedAt,
+            browserSnapshot = true, cached = labels.retainedAfterFailure)
+
     private suspend fun discoverDirectory() = directoryRetry.discover(directoryInFlight,
         { it in visible && it !in labels }) { keys ->
         withContext(Dispatchers.IO) {
             // A disposable read-only peer identity is separate from the user's account wallet.
             SaitoPeer(SaitoWallet.create(), requireNotNull(directoryEndpoint)).use { peer ->
                 RegistryLookup(peer, registrar).authorHints(keys, directoryBrowserCache,
-                    onBrowser = { receiveDirectoryLabels(it.names, IdentityNameOrigin.DIRECTORY, it.checkedAt,
-                        browserSnapshot = true, cached = it.retainedAfterFailure) },
+                    onBrowser = { receiveBrowserLabels(it, IdentityNameOrigin.DIRECTORY) },
                     onLive = { receiveDirectoryLabels(it, IdentityNameOrigin.DIRECTORY) })
             }
         }
@@ -248,8 +251,7 @@ private class RegisteredIdentities(
         SaitoPeer(requireNotNull(wallet), endpoint).use { peer ->
             withContext(Dispatchers.IO) {
                 RegistryLookup(peer, registrar).authorHints(keys, selectedBrowserCache,
-                    onBrowser = { receiveDirectoryLabels(it.names, IdentityNameOrigin.SELECTED_NODE, it.checkedAt,
-                        browserSnapshot = true, cached = it.retainedAfterFailure) },
+                    onBrowser = { receiveBrowserLabels(it, IdentityNameOrigin.SELECTED_NODE) },
                     onLive = { receiveDirectoryLabels(it, IdentityNameOrigin.SELECTED_NODE) })
             }
         }

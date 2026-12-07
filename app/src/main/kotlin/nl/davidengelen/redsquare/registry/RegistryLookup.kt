@@ -63,9 +63,9 @@ internal class RegistryLookup(private val peer: SaitoPeer, private val registrar
             fun mergeLabels(cached: RegistryBrowserLabels, liveResult: Result<Map<String, String>>): Map<String, String> {
                 val names = liveResult.getOrNull().orEmpty()
                 if (cached.names.size != publicKeys.size || cached.retainedAfterFailure) liveResult.getOrThrow()
-                if (cached.retainedAfterFailure && cached.names.keys.any { it !in names }) {
-                    // Retained labels remain visible, but their provider still needs a retry.
-                    throw IOException("Saved Registry labels need a refresh")
+                if (cached.retainedAfterFailure && names.size < publicKeys.size) {
+                    // This batch still needs a provider retry, even when only some authors had a saved label.
+                    throw IOException("Registry labels need a refresh")
                 }
                 return cached.names + names
             }

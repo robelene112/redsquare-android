@@ -160,6 +160,15 @@ class NameDirectoryRecoveryTest {
                 assertEquals(snapshots.first().checkedAt, retained?.checkedAt)
                 assertTrue(retained?.retainedAfterFailure == true)
 
+                val absent = SaitoWallet.create().publicKey
+                var partialLive = emptyMap<String, String>()
+                try {
+                    lookup.authorHints(listOf(first, absent), cache, onLive = { partialLive = it })
+                    fail("A partial live reply should not defer unknown authors for five minutes")
+                } catch (_: java.io.IOException) {
+                    assertEquals(mapOf(first to "RefreshedAlice@saito"), partialLive)
+                }
+
                 snapshotOverride.set("{}")
                 elapsed.addAndGet(15_001)
                 assertTrue(lookup.authorHints(listOf(second), cache).isEmpty())
