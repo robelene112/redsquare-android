@@ -100,9 +100,17 @@ movies = []
 movie_owners = {}
 viewport_original = None
 visual_settings = None
-room_rotation_original = None
+rotation_original = None
 owned_emulator = False
 article_agreement_owned = False
+
+def record_original_rotation():
+    original = {key: adb('shell', 'settings', 'get', 'system', key).stdout.decode().strip()
+                for key in ('accelerometer_rotation', 'user_rotation')}
+    if original['accelerometer_rotation'] not in ('0', '1', 'null') or original['user_rotation'] not in ('0', '1', '2', '3', 'null'):
+        raise RuntimeError('Unexpected owned emulator rotation settings')
+    (evidence / 'rotation-original.json').write_text(json.dumps(original, indent=2))
+    return original
 
 def viewport_observation(stage, expected=None):
     args = ['shell', 'am', 'instrument', '-w', '-r', '-e', 'class',
@@ -1335,11 +1343,7 @@ try:
     elif room_mode:
         reset_disposable_baseline()
         compact_room = os.environ['TEST_DEVICE_API'].startswith('37')
-        room_rotation_original = {key: adb('shell', 'settings', 'get', 'system', key).stdout.decode().strip()
-            for key in ('accelerometer_rotation', 'user_rotation')}
-        if any(value not in ('0', '1', '2', '3', 'null') for value in room_rotation_original.values()):
-            raise RuntimeError('Unexpected owned emulator rotation settings')
-        (evidence / 'rotation-original.json').write_text(json.dumps(room_rotation_original, indent=2))
+        rotation_original = record_original_rotation()
         if route_viewport_id:
             prepare_route_viewport()
         elif compact_room:
@@ -1637,6 +1641,7 @@ try:
             'productionNodeActivated': False, 'ordinaryBetaChanged': False}, indent=2))
     elif mode == 'protected-chat-v1':
         reset_disposable_baseline()
+        rotation_original = record_original_rotation()
         record(1)
         first = instrument('addressedProtectedChatLinkOpensAndCheckpointsTheNativeSend',
                            'protected-chat-before-kill.txt', peer_port, control_port)
@@ -1840,16 +1845,18 @@ finally:
     # recordings and native originals have been stopped, pulled and retained.
     if visual_settings is not None:
         cleanup('restore-visual-viewports', visual_settings.restore)
-    if room_rotation_original is not None:
-        def restore_rotation():
-            for key, value in room_rotation_original.items():
-                if value == 'null': adb('shell', 'settings', 'delete', 'system', key)
-                else: adb('shell', 'settings', 'put', 'system', key, value)
+    if rotation_original is not None:
+        def restore_rotation_setting(key, value):
+            if value == 'null': adb('shell', 'settings', 'delete', 'system', key)
+            else: adb('shell', 'settings', 'put', 'system', key, value)
+        for key, value in rotation_original.items():
+            cleanup(f'restore-rotation-{key}', lambda key=key, value=value: restore_rotation_setting(key, value))
+        def verify_rotation():
             restored = {key: adb('shell', 'settings', 'get', 'system', key).stdout.decode().strip()
-                for key in room_rotation_original}
+                        for key in rotation_original}
             (evidence / 'rotation-restored.json').write_text(json.dumps(restored, indent=2))
-            if restored != room_rotation_original: raise RuntimeError('Owned emulator rotation was not restored')
-        cleanup('restore-room-rotation', restore_rotation)
+            if restored != rotation_original: raise RuntimeError('Owned emulator rotation was not restored')
+        cleanup('verify-restored-rotation', verify_rotation)
     if viewport_original is not None:
         cleanup('restore-viewport-size', lambda: adb('shell', 'wm', 'size', viewport_original['size']['override'] or 'reset'))
         cleanup('restore-viewport-density', lambda: adb('shell', 'wm', 'density', viewport_original['density']['override'] or 'reset'))

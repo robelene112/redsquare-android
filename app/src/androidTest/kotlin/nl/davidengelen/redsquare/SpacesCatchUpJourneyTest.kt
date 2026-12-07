@@ -308,8 +308,8 @@ class SpacesCatchUpJourneyTest {
                         ui.onNode(control).assertIsDisplayed()
                         assertTarget(control)
                     }
-                    assertTrue("Inline thread controls have distinct touch targets",
-                        bounds.zipWithNext().none { (left, right) -> left.overlaps(right) })
+                    assertTrue("Inline thread touch targets are ordered and distinct: $bounds",
+                        bounds.zipWithNext().all { (left, right) -> left.right <= right.left })
                 }
                 capture("notification-exact-reply")
                 if (shortLandscape) ui.onNode(hasText(activityBack) and hasClickAction()).performTouchInput { click() }
