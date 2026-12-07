@@ -144,6 +144,16 @@ jobs:
     # retained native archives. Keep the individual deadlines in emulator-check.
     timeout-minutes: ${{ (inputs.scope == 'full-android10' && matrix.partition == 'chat') && 150 || (inputs.scope == 'full' || startsWith(inputs.scope, 'full-') || inputs.spaces_scale_full) && 120 || 60 }}
     steps:
+      - name: Require the module continuity observer before building
+        if: startsWith(inputs.scope, 'candidate-update') && contains(fromJSON('["131","139","142"]'), inputs.candidate_reference_version)
+        env:
+          MODULE_OBSERVER_SHA: ${{ inputs.module_update_observer_sha256 }}
+        shell: bash
+        run: |
+          if [[ ! "$MODULE_OBSERVER_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+            echo 'Provide the signed module continuity observer SHA-256 for this update baseline.' >&2
+            exit 1
+          fi
       - name: Qualify paired Spaces diagnostics
         if: startsWith(inputs.source_ref, 'paired:')
         id: scale-reference
