@@ -25,7 +25,10 @@ import nl.davidengelen.redsquare.saito.RedSquareVideo
 import nl.davidengelen.redsquare.saito.SaitoBackend
 import nl.davidengelen.redsquare.saito.YouTubeVideo
 
-private data class VideoSelection(val owner: String?, val backend: SaitoBackend, val video: YouTubeVideo)
+private data class VideoSelection(val owner: String?, val backend: SaitoBackend, val video: YouTubeVideo) {
+    // A rotating dialog can still measure its previous content before Compose removes it.
+    var closed = false
+}
 
 private val videoSelectionSaver = listSaver<VideoSelection?, String>(
     save = { selection -> selection?.let { listOf(it.owner.orEmpty(), it.backend.id, it.video.id) } ?: emptyList() },
@@ -47,21 +50,32 @@ internal fun VideoPlaybackHost(owner: String?, backend: SaitoBackend?, content: 
     val call by nl.davidengelen.redsquare.talk.TalkRuntime.call.collectAsState()
     val calling = call?.let { it.owner == owner && it.savedBackend == backend && it.phase.started } == true
     var selection by rememberSaveable(stateSaver = videoSelectionSaver) { mutableStateOf<VideoSelection?>(null) }
+    fun closeSelection(selected: VideoSelection) {
+        selected.closed = true
+        if (selection === selected) selection = null
+    }
     LaunchedEffect(owner, backend) {
         selection?.let { selected ->
             // A temporary null during cold wallet/backend loading is not a session switch.
             if ((owner != null && selected.owner != owner) || (backend != null && selected.backend != backend)) {
-                selection = null
+                closeSelection(selected)
             }
         }
     }
-    LaunchedEffect(calling) { if (calling) selection = null }
+    LaunchedEffect(calling) { if (calling) selection?.let(::closeSelection) }
     CompositionLocalProvider(LocalVideoPlayback provides { video, selectedBackend ->
         if (calling || selectedBackend != backend) false
-        else { selection = VideoSelection(owner, selectedBackend, video); true }
+        else {
+            val requested = VideoSelection(owner, selectedBackend, video)
+            if (selection != requested) {
+                selection?.let(::closeSelection)
+                selection = requested
+            }
+            true
+        }
     }) { content() }
     selection?.takeIf { it.owner == owner && it.backend == backend }?.let { selected ->
-        VideoDialog(selected.video) { selection = null }
+        VideoDialog(selected) { closeSelection(selected) }
     }
 }
 
@@ -81,7 +95,7 @@ internal fun PostVideo(post: FeedPost, backend: SaitoBackend) {
 }
 
 @Composable
-private fun VideoDialog(video: YouTubeVideo, close: () -> Unit) {
+private fun VideoDialog(selection: VideoSelection, close: () -> Unit) {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(12.dp)) {
@@ -89,15 +103,16 @@ private fun VideoDialog(video: YouTubeVideo, close: () -> Unit) {
                     Text(stringResource(R.string.video_provider), Modifier.padding(vertical = 12.dp))
                     TextButton(onClick = close) { Text(stringResource(R.string.video_close)) }
                 }
-                VideoPlayer(video, Modifier.weight(1f).fillMaxWidth())
+                VideoPlayer(selection, Modifier.weight(1f).fillMaxWidth())
             }
         }
     }
 }
 
 @Composable
-private fun VideoPlayer(video: YouTubeVideo, modifier: Modifier) {
+private fun VideoPlayer(selection: VideoSelection, modifier: Modifier) {
     val context = LocalContext.current
+    val video = selection.video
     var attempt by remember(video) { mutableIntStateOf(0) }
     var status by remember(video, attempt) { mutableStateOf(VideoStatus.LOADING) }
     var externalUnavailable by remember(video) { mutableStateOf(false) }
@@ -106,6 +121,7 @@ private fun VideoPlayer(video: YouTubeVideo, modifier: Modifier) {
         Text(stringResource(status.message))
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             when {
+                selection.closed -> Unit
                 maxWidth < 200.dp || maxHeight < 200.dp -> Text(stringResource(R.string.video_small_window))
                 status.failed && !providerRefusal -> TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
                 else -> EmbeddedVideo(video, attempt, Modifier.fillMaxSize()) { status = it }
