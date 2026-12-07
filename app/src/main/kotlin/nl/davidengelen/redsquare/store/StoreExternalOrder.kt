@@ -107,7 +107,8 @@ internal fun StoreExternalOrder(order: StoreOrderStore.Order, purchases: StorePu
             Text(stringResource(R.string.store_crypto_show))
         }
     }
-    TextButton(onClick = { purchases.closeReview() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.done)) }
+    TextButton(onClick = { purchases.closeReview() }, enabled = !purchases.busy,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.done)) }
     SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.store_purchase_order_reference)); Text(order.id, style = MaterialTheme.typography.bodySmall)
