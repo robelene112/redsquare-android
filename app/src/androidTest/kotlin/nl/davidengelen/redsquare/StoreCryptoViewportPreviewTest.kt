@@ -59,8 +59,12 @@ class StoreCryptoViewportPreviewTest {
                 withStorePurchaseFixture("crypto-invoice-pending-done", fullPurchase = true, crypto = provider) { scene ->
                     ui.requestNativeStoreUsdtInvoice(device) {
                         try {
-                            ui.waitUntil(5_000) { provider.reservations == 1 }
-                            invoiceDone().performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+                            val checkOrder = hasText("Check order") and hasAnyAncestor(purchaseDialog)
+                            ui.waitUntil(5_000) {
+                                provider.reservations == 1 &&
+                                    ui.onAllNodes(checkOrder).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+                            }
+                            ui.onNode(invoiceDone).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
                         } finally { reservation.countDown() }
                     }
                     closeInvoice()
@@ -86,7 +90,7 @@ class StoreCryptoViewportPreviewTest {
                         ui.onNode(hasText("Orders") and hasClickAction()).performClick()
                         ui.waitUntil(15_000) { ui.onNodeWithText("Field notes access key").isDisplayed() }
                         ui.onNodeWithText("Field notes access key").performClick()
-                        val total = hasText("Payment: 0.005501 USDT") and hasAnyAncestor(isDialog())
+                        val total = hasText("Payment: 0.005501 USDT") and hasAnyAncestor(purchaseDialog)
                         ui.waitUntil(15_000) { ui.onAllNodes(total).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
                         ui.onNode(total).performScrollTo().assertIsDisplayed()
                         ui.onNodeWithText("Network: Ethereum").performScrollTo().assertIsDisplayed()
@@ -104,13 +108,13 @@ class StoreCryptoViewportPreviewTest {
         }
     }
 
-    private fun invoiceDone() = ui.onNode(hasText("Done") and hasAnyAncestor(isDialog()))
+    private val purchaseDialog = isDialog() and hasAnyDescendant(hasText("Purchase"))
+    private val invoiceDone = hasText("Done") and hasAnyAncestor(purchaseDialog)
 
     private fun closeInvoice() {
-        val enabledDone = hasText("Done") and hasAnyAncestor(isDialog()) and isEnabled()
+        val enabledDone = invoiceDone and isEnabled()
         ui.waitUntil(5_000) { ui.onAllNodes(enabledDone).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
-        invoiceDone().performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
-        val total = hasText("Payment: 0.005501 USDT") and hasAnyAncestor(isDialog())
-        ui.waitUntil(5_000) { ui.onAllNodes(total).fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty() }
+        ui.onNode(enabledDone).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        ui.waitUntil(5_000) { ui.onAllNodes(purchaseDialog).fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty() }
     }
 }

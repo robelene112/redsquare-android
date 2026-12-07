@@ -1,5 +1,6 @@
 package nl.davidengelen.redsquare
 
+import android.os.SystemClock
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -70,6 +71,9 @@ internal fun androidx.compose.ui.test.junit4.ComposeTestRule.requestNativeStoreU
     waitUntil(15_000) { onNodeWithText("Estimated payment: 0.005501 USDT").isDisplayed() }
     onNodeWithText("Create payment instructions").performScrollTo().performClick()
     waitForSystemPin(device); enterRealSystemPin(device)
+    val invoiceDeadline = SystemClock.elapsedRealtime() + 25_000
     afterAuthentication()
-    waitUntil(25_000) { onNodeWithText("Payment: 0.005501 USDT").isDisplayed() }
+    val remaining = invoiceDeadline - SystemClock.elapsedRealtime()
+    check(remaining > 0) { "Payment instructions deadline elapsed" }
+    waitUntil(remaining) { onNodeWithText("Payment: 0.005501 USDT").isDisplayed() }
 }
