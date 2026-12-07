@@ -9,6 +9,8 @@ import java.math.BigInteger
 import java.math.RoundingMode
 import java.nio.ByteBuffer
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Owned provider adapter. Official patched-service and WASM vectors independently verify its contract. */
 internal class OwnedStoreCryptoFixture {
@@ -28,6 +30,7 @@ internal class OwnedStoreCryptoFixture {
     @Volatile var supported = true
     @Volatile var conflicting = false
     @Volatile var missingTransactionCopy = false
+    @Volatile var reserveResponseGate: CountDownLatch? = null
     @Volatile var reservations = 0
         private set
     @Volatile var statusReads = 0
@@ -78,6 +81,7 @@ internal class OwnedStoreCryptoFixture {
         }
         check(request == "buysaito reserve address")
         reservations++
+        reserveResponseGate?.let { check(it.await(10, TimeUnit.SECONDS)) { "Release the held Store reservation response" } }
         if (originalQuote == null) {
             val envelope = JsonParser.parseString(data.get("tx").asString).asJsonObject
             val header = Base64.getDecoder().decode(envelope.get("t").asString)

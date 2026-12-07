@@ -8,6 +8,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.CountDownLatch
 
 private object StoreCryptoViewportMotionScale : MotionDurationScale { override val scaleFactor = 0f }
 
@@ -49,14 +50,34 @@ class StoreCryptoViewportPreviewTest {
             }
         }
     }
+
+    @Test fun invoiceDoneBecomesAvailableWhenTheProviderFinishesTheReservation() = withNativeModuleMotionScale(0) {
+        withVaultDeviceCredential { device ->
+            val reservation = CountDownLatch(1)
+            val provider = OwnedStoreCryptoFixture().apply { reserveResponseGate = reservation }
+            try {
+                withStorePurchaseFixture("crypto-invoice-pending-done", fullPurchase = true, crypto = provider) { scene ->
+                    ui.requestNativeStoreUsdtInvoice(device) {
+                        try {
+                            ui.waitUntil(5_000) { provider.reservations == 1 }
+                            invoiceDone().performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+                        } finally { reservation.countDown() }
+                    }
+                    closeInvoice()
+                    assertEquals(1, provider.reservations)
+                    assertTrue(scene.node.peer.transactions.isEmpty())
+                }
+            } finally { reservation.countDown() }
+        }
+    }
+
     @Test fun retainedInvoiceAmountAddressQrAndCopyActionsStayReachableAcrossTwelveNativeCells() = withNativeModuleMotionScale(0) {
         withVaultDeviceCredential { device ->
             for (width in listOf(320, 412)) {
                 val provider = OwnedStoreCryptoFixture()
                 withStorePurchaseFixture("crypto-invoice-viewport-$width", fullPurchase = true, crypto = provider) { scene ->
                     ui.requestNativeStoreUsdtInvoice(device)
-                    ui.onNodeWithText("Done").performScrollTo().performClick()
-                    ui.waitUntil(5_000) { ui.onAllNodesWithText("Payment: 0.005501 USDT").fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty() }
+                    closeInvoice()
                     ui.onNodeWithText("Back").performClick()
                     ui.switchStackModule("Store", "Red Square", scrollTarget = true)
                     ui.withPostViewports(scene.activity, scene.evidence, "crypto-invoice-$width", listOf(1f, 1.3f, 2f), width) { label, _ ->
@@ -74,13 +95,22 @@ class StoreCryptoViewportPreviewTest {
                         ui.onNodeWithText("Copy payment address").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
                         ui.onNodeWithContentDescription("Payment address QR code").performScrollTo().assertIsDisplayed()
                         captureNativeScreen(File(scene.evidence, "$label-destination-qr-and-copy.png"))
-                        ui.onNodeWithText("Done").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
-                        ui.waitUntil(5_000) { ui.onAllNodes(total).fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty() }
+                        closeInvoice()
                         assertEquals(1, provider.reservations); assertTrue(scene.node.peer.transactions.isEmpty())
                         ui.switchStackModule("Store", "Red Square", scrollTarget = true)
                     }
                 }
             }
         }
+    }
+
+    private fun invoiceDone() = ui.onNode(hasText("Done") and hasAnyAncestor(isDialog()))
+
+    private fun closeInvoice() {
+        val enabledDone = hasText("Done") and hasAnyAncestor(isDialog()) and isEnabled()
+        ui.waitUntil(5_000) { ui.onAllNodes(enabledDone).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
+        invoiceDone().performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        val total = hasText("Payment: 0.005501 USDT") and hasAnyAncestor(isDialog())
+        ui.waitUntil(5_000) { ui.onAllNodes(total).fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty() }
     }
 }

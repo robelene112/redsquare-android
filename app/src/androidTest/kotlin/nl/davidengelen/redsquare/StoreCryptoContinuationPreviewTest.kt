@@ -61,12 +61,15 @@ class StoreCryptoContinuationPreviewTest {
     }
 }
 
-internal fun androidx.compose.ui.test.junit4.ComposeTestRule.requestNativeStoreUsdtInvoice(device: androidx.test.uiautomator.UiDevice) {
+internal fun androidx.compose.ui.test.junit4.ComposeTestRule.requestNativeStoreUsdtInvoice(
+    device: androidx.test.uiautomator.UiDevice, afterAuthentication: () -> Unit = {},
+) {
     openNativeStoreOtherMethods()
     waitUntil(15_000) { onAllNodesWithText("Pay with USDT").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
     onNodeWithText("Pay with USDT").performScrollTo().performClick()
     waitUntil(15_000) { onNodeWithText("Estimated payment: 0.005501 USDT").isDisplayed() }
     onNodeWithText("Create payment instructions").performScrollTo().performClick()
     waitForSystemPin(device); enterRealSystemPin(device)
+    afterAuthentication()
     waitUntil(25_000) { onNodeWithText("Payment: 0.005501 USDT").isDisplayed() }
 }
