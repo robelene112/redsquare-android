@@ -16,6 +16,7 @@ import nl.davidengelen.redsquare.saito.SaitoRegisteredName
 import nl.davidengelen.redsquare.saito.SaitoPeer
 import nl.davidengelen.redsquare.saito.SaitoNameDirectory
 import nl.davidengelen.redsquare.saito.SaitoRegistry
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
@@ -59,6 +60,15 @@ internal class RegistryLookup(private val peer: SaitoPeer, private val registrar
                     }, request = "registry"))
                 }
             }
+            fun mergeLabels(cached: RegistryBrowserLabels, liveResult: Result<Map<String, String>>): Map<String, String> {
+                val names = liveResult.getOrNull().orEmpty()
+                if (cached.names.size != publicKeys.size || cached.retainedAfterFailure) liveResult.getOrThrow()
+                if (cached.retainedAfterFailure && cached.names.keys.any { it !in names }) {
+                    // Retained labels remain visible, but their provider still needs a retry.
+                    throw IOException("Saved Registry labels need a refresh")
+                }
+                return cached.names + names
+            }
             select {
                 live.onAwait { result ->
                     val names = result.getOrNull()
@@ -69,17 +79,16 @@ internal class RegistryLookup(private val peer: SaitoPeer, private val registrar
                     } else {
                         val cached = browser.await()
                         if (cached.names.isNotEmpty()) onBrowser(cached)
-                        if (result.isFailure && cached.names.size != publicKeys.size) result.getOrThrow()
-                        cached.names + names.orEmpty()
+                        mergeLabels(cached, result)
                     }
                 }
                 browser.onAwait { cached ->
                     if (cached.names.isNotEmpty()) onBrowser(cached)
                     // A snapshot can fill the viewport immediately. Let the targeted read refresh it.
                     val result = live.await()
-                    val names = if (cached.names.size == publicKeys.size) result.getOrDefault(emptyMap()) else result.getOrThrow()
+                    val names = result.getOrNull().orEmpty()
                     if (names.isNotEmpty()) onLive(names)
-                    cached.names + names
+                    mergeLabels(cached, result)
                 }
             }
         }
@@ -95,7 +104,8 @@ internal class RegistryLookup(private val peer: SaitoPeer, private val registrar
     }
 }
 
-internal data class RegistryBrowserLabels(val names: Map<String, String>, val checkedAt: Long)
+internal data class RegistryBrowserLabels(val names: Map<String, String>, val checkedAt: Long,
+    val retainedAfterFailure: Boolean = false)
 
 /** One display-label snapshot per active Registry provider. Only requested names leave this cache. */
 internal class RegistryBrowserCache(private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime) {
@@ -112,7 +122,8 @@ internal class RegistryBrowserCache(private val elapsedRealtime: () -> Long = Sy
                     null
                 }
                 // A failed refresh does not confirm that the previous labels disappeared.
-                if (latest != null) cached = RegistryBrowserLabels(latest, System.currentTimeMillis())
+                cached = if (latest != null) RegistryBrowserLabels(latest, System.currentTimeMillis())
+                    else cached.copy(retainedAfterFailure = true)
                 refreshAfter = elapsedRealtime() + if (latest.isNullOrEmpty()) 15_000 else 5 * 60_000
             }
             cached

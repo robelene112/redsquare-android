@@ -7,10 +7,23 @@ internal fun ComposeTestRule.switchStackModule(current: String, next: String, sc
     revealAppNavigation()
     onNodeWithContentDescription("Switch app: $current").performClick()
     val target = onNode(hasText(next) and hasClickAction() and hasAnyAncestor(isPopup() or isDialog()))
-    if (scrollTarget) waitUntil(5_000) {
-        target.isDisplayed() || runCatching { target.performScrollTo().isDisplayed() }.getOrDefault(false)
+    if (scrollTarget) {
+        fun fullyVisible(): Boolean {
+            if (!target.isDisplayed()) return false
+            val row = target.fetchSemanticsNode()
+            return row.boundsInRoot.width + 0.5f >= row.size.width &&
+                row.boundsInRoot.height + 0.5f >= row.size.height
+        }
+        waitUntil(5_000) {
+            fullyVisible() || runCatching {
+                target.performScrollTo()
+                fullyVisible()
+            }.getOrDefault(false)
+        }
+        target.performTouchInput { click() }
+    } else {
+        target.performClick()
     }
-    target.performClick()
     waitUntil(5_000) { onNodeWithContentDescription("Switch app: $next").isDisplayed() }
 }
 

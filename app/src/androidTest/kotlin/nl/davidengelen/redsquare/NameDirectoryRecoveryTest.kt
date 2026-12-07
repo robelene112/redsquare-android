@@ -151,9 +151,14 @@ class NameDirectoryRecoveryTest {
                 snapshotOverride.set("""{"err":"no response"}""")
                 elapsed.addAndGet(5 * 60_000L + 1)
                 var retained: RegistryBrowserLabels? = null
-                val knownDuringOutage = lookup.authorHints(listOf(second), cache, onBrowser = { retained = it })
-                assertEquals(mapOf(second to "CachedBob@saito"), knownDuringOutage)
+                try {
+                    lookup.authorHints(listOf(second), cache, onBrowser = { retained = it })
+                    fail("Retained labels should still schedule a retry after the failed refresh")
+                } catch (_: java.io.IOException) {
+                    assertEquals(mapOf(second to "CachedBob@saito"), retained?.names)
+                }
                 assertEquals(snapshots.first().checkedAt, retained?.checkedAt)
+                assertTrue(retained?.retainedAfterFailure == true)
 
                 snapshotOverride.set("{}")
                 elapsed.addAndGet(15_001)
@@ -165,6 +170,7 @@ class NameDirectoryRecoveryTest {
         }
         assertEquals(2, snapshots.size)
         assertEquals(1, snapshots.map { it.checkedAt }.distinct().size)
+        assertTrue(snapshots.none { it.retainedAfterFailure })
         assertSnapshotDoesNotReplacePersistedLiveLabel(first, second, snapshots.first { second in it.names })
     }
 

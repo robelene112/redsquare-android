@@ -209,7 +209,8 @@ private class RegisteredIdentities(
     }
 
     private suspend fun receiveDirectoryLabels(names: Map<String, String>, origin: IdentityNameOrigin,
-        checkedAt: Long = System.currentTimeMillis(), browserSnapshot: Boolean = false) = withContext(Dispatchers.Main.immediate) {
+        checkedAt: Long = System.currentTimeMillis(), browserSnapshot: Boolean = false,
+        cached: Boolean = false) = withContext(Dispatchers.Main.immediate) {
         val saved = names.map { (key, name) -> DirectoryNameStore.Saved(key, name, origin, checkedAt, browserSnapshot) }
         if (saved.isEmpty()) return@withContext
         // A browser snapshot supplies a label only. Targeted results can start a separate registrar check.
@@ -225,7 +226,7 @@ private class RegisteredIdentities(
         } }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { /* The reported label remains useful even when its disposable cache cannot be written. */ }
-        saved.forEach { showDirectoryLabel(it, cached = false) }
+        saved.forEach { showDirectoryLabel(it, cached) }
     }
 
     private suspend fun discoverDirectory() = directoryRetry.discover(directoryInFlight,
@@ -234,7 +235,8 @@ private class RegisteredIdentities(
             // A disposable read-only peer identity is separate from the user's account wallet.
             SaitoPeer(SaitoWallet.create(), requireNotNull(directoryEndpoint)).use { peer ->
                 RegistryLookup(peer, registrar).authorHints(keys, directoryBrowserCache,
-                    onBrowser = { receiveDirectoryLabels(it.names, IdentityNameOrigin.DIRECTORY, it.checkedAt, browserSnapshot = true) },
+                    onBrowser = { receiveDirectoryLabels(it.names, IdentityNameOrigin.DIRECTORY, it.checkedAt,
+                        browserSnapshot = true, cached = it.retainedAfterFailure) },
                     onLive = { receiveDirectoryLabels(it, IdentityNameOrigin.DIRECTORY) })
             }
         }
@@ -246,7 +248,8 @@ private class RegisteredIdentities(
         SaitoPeer(requireNotNull(wallet), endpoint).use { peer ->
             withContext(Dispatchers.IO) {
                 RegistryLookup(peer, registrar).authorHints(keys, selectedBrowserCache,
-                    onBrowser = { receiveDirectoryLabels(it.names, IdentityNameOrigin.SELECTED_NODE, it.checkedAt, browserSnapshot = true) },
+                    onBrowser = { receiveDirectoryLabels(it.names, IdentityNameOrigin.SELECTED_NODE, it.checkedAt,
+                        browserSnapshot = true, cached = it.retainedAfterFailure) },
                     onLive = { receiveDirectoryLabels(it, IdentityNameOrigin.SELECTED_NODE) })
             }
         }
