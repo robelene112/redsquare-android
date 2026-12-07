@@ -26,6 +26,7 @@ fi
 if [[ "${TEST_SCOPE:-full}" == full ]]; then printf '%s\n' "$partition" > "$evidence/partition.txt"; fi
 full_chat=false
 full_social=false
+public_registry_exit=0
 if [[ "${TEST_SCOPE:-full}" == full ]]; then
     [[ "$partition" == all || "$partition" == chat ]] && full_chat=true
     [[ "$partition" == all || "$partition" == social ]] && full_social=true
@@ -1646,7 +1647,12 @@ if [[ "$full_social" == true ]]; then
     verify_group_chat_native NameDirectoryNodeTest 180 name-directory-node name-directory-node-evidence
     verify_group_chat_native NameDirectoryChoiceTest 180 name-directory-choice name-directory-choice-evidence
     verify_group_chat_native NameDirectoryIsolationTest 180 name-directory-isolation name-directory-isolation-evidence
-    verify_group_chat_native NameDirectoryPublicReadTest 180 name-directory-public name-directory-public-evidence
+    # Keep the original result, but continue collecting app diagnostics if the public directory is unavailable.
+    verify_group_chat_native NameDirectoryPublicReadTest 180 name-directory-public name-directory-public-evidence ||
+        public_registry_exit=$?
+    if [[ "$public_registry_exit" != 0 ]]; then
+        printf '%s\n' "$public_registry_exit" > "$evidence/required-public-registry-failed.txt"
+    fi
 fi
 if [[ "$full_social" == true || "${TEST_SCOPE:-full}" == thread-redesign* ]]; then
     thread_redesign_failed=0
@@ -3319,6 +3325,7 @@ if [[ "$full_chat" == true ]]; then
     verify_status_talkback
 fi
 if [[ "${TEST_SCOPE:-full}" == full && ( "$partition" == chat || "$partition" == social ) ]]; then
+    [[ "$public_registry_exit" == 0 ]] || exit "$public_registry_exit"
     printf '%s\n' "$partition" > "$evidence/partition-complete.txt"
     exit 0
 fi
@@ -3600,5 +3607,6 @@ fi
 verify_final_diagnostic
 
 if [[ "${TEST_SCOPE:-full}" == full ]]; then
+    [[ "$public_registry_exit" == 0 ]] || exit "$public_registry_exit"
     printf '%s\n' "$partition" > "$evidence/partition-complete.txt"
 fi
