@@ -5,6 +5,8 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.JsonObject
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import nl.davidengelen.redsquare.saito.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -19,15 +21,20 @@ class NameDirectoryCacheTest {
         val context = instrumentation.targetContext
         val author = SaitoWallet.create()
         val name = "SavedAlice@saito"
+        val refreshedName = "RefreshedAlice@saito"
         val row = postingArchiveRow(SaitoTransaction.create(author,
             RedSquarePosts.message("A real signed post with a directory display name"), 1_700_000_000_000L))
-        val unavailable = java.util.concurrent.atomic.AtomicBoolean(false)
+        val liveName = AtomicReference<String?>(name)
+        val observedOutage = AtomicBoolean(false)
         val directory = ControlledFeedPeer("[]", registryResponse = { criteria ->
             check(criteria.get("request").asString == "registry query")
-            if (unavailable.get()) """{"err":"temporarily unavailable"}""" else
-            JsonObject().apply {
+            val current = liveName.get()
+            if (current == null) {
+                observedOutage.set(true)
+                """{"err":"temporarily unavailable"}"""
+            } else JsonObject().apply {
                 if (criteria.getAsJsonArray("keys").any { it.asString == author.publicKey })
-                    addProperty(author.publicKey, name)
+                    addProperty(author.publicKey, current)
             }.toString()
         }, archiveResponse = { error("A name directory must never receive content requests") })
         directory.start().use { server ->
@@ -37,7 +44,7 @@ class NameDirectoryCacheTest {
                 ui.onNodeWithText("Later").performClick()
                 val authorAction = hasText(name) and hasContentDescription("View profile for $name")
                 ui.waitUntil(20_000) { ui.onAllNodes(authorAction).fetchSemanticsNodes().isNotEmpty() }
-                unavailable.set(true)
+                liveName.set(null)
                 activity.recreate()
                 ui.waitUntil(15_000) { ui.onAllNodes(authorAction).fetchSemanticsNodes().isNotEmpty() }
                 ui.onNode(authorAction).assertIsDisplayed().performClick()
@@ -47,6 +54,13 @@ class NameDirectoryCacheTest {
                     onNode(hasText(name) and hasAnySibling(hasText(author.publicKey)), useUnmergedTree = true).assertIsDisplayed()
                     onNodeWithText("Saved name from the Saito name directory.").assertIsDisplayed()
                     captureNativeScreen(File(context.cacheDir, "name-directory-cache-evidence/saved-profile-name.png"))
+                    waitUntil(5_000) { observedOutage.get() }
+                    liveName.set(refreshedName)
+                    val liveInDialog = onNode(hasText(refreshedName) and hasAnySibling(hasText(author.publicKey)),
+                        useUnmergedTree = true)
+                    waitUntil(5_000) { liveInDialog.isDisplayed() }
+                    onNodeWithText("Display name from the Saito name directory.").assertIsDisplayed()
+                    onNodeWithText("Saved name from the Saito name directory.").assertDoesNotExist()
                 }
                 assertEquals(SaitoBackend.OWNER, AndroidBackendStore(context).load())
                 assertTrue(directory.registryQueries.any { it.getAsJsonArray("keys").any { key -> key.asString == author.publicKey } })
