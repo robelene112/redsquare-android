@@ -24,12 +24,14 @@ object SaitoNameDirectory {
     /** The web Registry shares a bounded snapshot of display labels across clients. */
     fun readBrowserCache(response: String): Map<String, String> {
         val entries = readEntries(response, browserCache = true)
-        return buildMap {
+        val labels = buildMap {
             entries.keySet().forEach { key ->
                 val name = identifier(entries, key)
                 if (name != null && SaitoWallet.isPublicKey(key)) put(key, name)
             }
         }
+        if (labels.isEmpty() && entries.get("err")?.asString == "no response") throw BatchError()
+        return labels
     }
 
     private fun readEntries(response: String, browserCache: Boolean): JsonObject {

@@ -111,8 +111,9 @@ internal class RegistryBrowserCache(private val elapsedRealtime: () -> Long = Sy
                     currentCoroutineContext().ensureActive()
                     null
                 }
-                cached = RegistryBrowserLabels(latest.orEmpty(), System.currentTimeMillis())
-                refreshAfter = elapsedRealtime() + if (cached.names.isEmpty()) 15_000 else 5 * 60_000
+                // A failed refresh does not confirm that the previous labels disappeared.
+                if (latest != null) cached = RegistryBrowserLabels(latest, System.currentTimeMillis())
+                refreshAfter = elapsedRealtime() + if (latest.isNullOrEmpty()) 15_000 else 5 * 60_000
             }
             cached
         }
