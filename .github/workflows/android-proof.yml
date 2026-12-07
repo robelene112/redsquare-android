@@ -74,6 +74,17 @@ jobs:
                 'token', f.surface_frame_token, 'startNs', f.ts, 'expectedNs', f.expected,
                 'durationMs', max(f.dur, f.ts+f.dur-coalesce(f.expected,f.ts))/1e6,
                 'layer', f.layer_name,
+                'frameTimelineRows', (SELECT json_group_array(json_object(
+                    'displayToken', a.display_frame_token, 'presentType', a.present_type,
+                    'onTimeFinish', a.on_time_finish, 'jankType', a.jank_type,
+                    'jankTag', a.jank_tag, 'predictionType', a.prediction_type,
+                    'pairedDisplayFrames', (SELECT json_group_array(json_object(
+                        'jankType', d.jank_type, 'presentType', d.present_type, 'durationMs', d.dur/1e6))
+                      FROM actual_frame_timeline_slice d
+                      WHERE coalesce(d.surface_frame_token,0)=0 AND d.display_frame_token=a.display_frame_token)))
+                  FROM actual_frame_timeline_slice a
+                  WHERE a.upid=f.upid AND a.surface_frame_token=f.surface_frame_token
+                    AND a.ts=f.ts AND a.dur=f.dur AND a.layer_name=f.layer_name),
                 'compositorSlices', (SELECT json_group_array(json_object(
                     'process', span.process, 'thread', span.thread, 'name', span.name,
                     'startNs', span.ts, 'durationMs', span.dur/1e6))
