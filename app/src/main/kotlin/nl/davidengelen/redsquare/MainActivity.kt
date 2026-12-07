@@ -141,13 +141,21 @@ class MainActivity : ComponentActivity() {
     }
     private val spaceUris by lazy { routeModels[SpacesLaunchRoutes.Incoming::class.java].pending }
     private val storeUris = kotlinx.coroutines.flow.MutableStateFlow<Uri?>(null)
-    private var windowInsetsNeedRefresh = false
+    private var imeAtFocusLoss: Boolean? = null
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // A separate window can dismiss its IME while this Activity lacks focus.
-        if (hasFocus && windowInsetsNeedRefresh) window.decorView.requestApplyInsets()
-        windowInsetsNeedRefresh = !hasFocus
+        val view = window.decorView
+        val imeMayBeVisible = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R ||
+            view.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) != false
+        if (hasFocus) {
+            val previous = imeAtFocusLoss
+            imeAtFocusLoss = null
+            if (previous != null && (previous || imeMayBeVisible)) view.requestApplyInsets()
+        } else {
+            imeAtFocusLoss = imeAtFocusLoss == true || imeMayBeVisible
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
