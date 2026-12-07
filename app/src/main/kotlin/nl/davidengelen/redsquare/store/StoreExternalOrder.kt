@@ -120,7 +120,8 @@ internal fun StoreExternalOrder(order: StoreOrderStore.Order, purchases: StorePu
 
 @Composable
 private fun PaymentAddressQr(address: String) {
-    val pixels = with(LocalDensity.current) { 192.dp.roundToPx() }
+    val size = 192.dp
+    val pixels = with(LocalDensity.current) { size.roundToPx() }
     key(address, pixels) {
         val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
             value = withContext(Dispatchers.Default) {
@@ -131,8 +132,10 @@ private fun PaymentAddressQr(address: String) {
                 } catch (_: Exception) { null }
             }
         }
-        image?.let { bitmap -> Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-            Image(bitmap, stringResource(R.string.store_crypto_qr), Modifier.size(192.dp), filterQuality = FilterQuality.None)
-        } }
+        Box(Modifier.fillMaxWidth().height(size), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            image?.let { bitmap ->
+                Image(bitmap, stringResource(R.string.store_crypto_qr), Modifier.size(size), filterQuality = FilterQuality.None)
+            }
+        }
     }
 }
