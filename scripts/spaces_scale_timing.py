@@ -565,6 +565,7 @@ file_write_period_ms: 5000
         feedback_frames = re.compile(r'reaction-feedback-frame (\d+) (\d+) (\d+) (\d+) (saving|selected)')
         body = re.compile(r'General • Benchmark Space 001 • record (\d+)\.')
         durable_reactions = []
+        anchor_command('start-frame-census')
         for trial in range(expected['expectedWarmups'] + expected['expectedWarmIterations']):
             name = 'warm-up' if trial == 0 else f'warm-{trial}'
             reset_frames()
@@ -687,6 +688,15 @@ file_write_period_ms: 5000
             reset_frames()
             open_channel('unrelatedLink', f'{name}-switch', arrival['text'])
             other_sample(f'{name}-switch')
+
+        anchor_command('stop-frame-census')
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            census = shell('logcat', '-d', '-v', 'brief', '-s', 'SpacesFrameCensus:I', '*:S')
+            (evidence / 'warm-frame-census.txt').write_text(census)
+            if re.search(r'SpacesFrameCensus[^\n]*: end\s*$', census, re.M):
+                break
+            time.sleep(.1)
 
         # Standalone crossed case, after the five original timing trials.
         reset_frames()

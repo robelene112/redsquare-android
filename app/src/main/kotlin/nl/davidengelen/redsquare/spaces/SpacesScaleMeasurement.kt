@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.os.Trace
@@ -48,6 +49,7 @@ internal object SpacesScaleMeasurement {
     private const val anchorAction = "nl.davidengelen.redsquare.performance.OBSERVE_ANCHOR"
     private val visibleRows = mutableMapOf<Int, AnchorRow>()
     private var anchorProbe: AnchorProbe? = null
+    private var frameCensus: FrameCensus? = null
     private var viewportNode: ViewportNode? = null
     private val watchedReply = AtomicReference<String?>()
     private val scrollObserver = object : NestedScrollConnection {
@@ -83,6 +85,47 @@ internal object SpacesScaleMeasurement {
     fun attachAnchorRow(row: AnchorRow) { visibleRows[row.record] = row }
 
     fun detachAnchorRow(row: AnchorRow) { if (visibleRows[row.record] === row) visibleRows.remove(row.record) }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    @SuppressLint("WrongConstant") // FrameMetrics exposes the token but omits it from the metric IntDef.
+    private class FrameCensus(val window: Window) {
+        private val thread = HandlerThread("SpacesFrameCensus").apply { start() }
+        private val handler = Handler(thread.looper)
+        private val rows = ArrayList<String>()
+        private var dropped = 0
+        private var overflow = 0
+        private val listener = Window.OnFrameMetricsAvailableListener { _, metrics, skipped ->
+            dropped += skipped
+            if (rows.size < 16_384) {
+                rows.add("${metrics.getMetric(FrameMetrics.FRAME_TIMELINE_VSYNC_ID)}," +
+                    "${metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)}," +
+                    "${metrics.getMetric(FrameMetrics.DEADLINE)}," +
+                    "${metrics.getMetric(FrameMetrics.TOTAL_DURATION)}," +
+                    "${metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME)}")
+            } else overflow++
+        }
+
+        init { window.addOnFrameMetricsAvailableListener(listener, handler) }
+
+        fun stop(report: Boolean) {
+            window.removeOnFrameMetricsAvailableListener(listener)
+            handler.post {
+                if (report) {
+                    Log.i("SpacesFrameCensus", "begin ${rows.size} $dropped $overflow")
+                    rows.chunked(20).forEach { Log.i("SpacesFrameCensus", "rows ${it.joinToString(";")}") }
+                    Log.i("SpacesFrameCensus", "end")
+                }
+                thread.quitSafely()
+            }
+        }
+    }
+
+    fun stopFrameCensus(window: Window, report: Boolean = false) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return
+        val active = frameCensus?.takeIf { it.window === window } ?: return
+        frameCensus = null
+        active.stop(report)
+    }
 
     private class AnchorProbe(val trial: Int, val record: Int, private val window: Window) : ViewTreeObserver.OnPreDrawListener {
         private class DrawnGeometry(var value: String? = null, var drawingTimeMs: Long = 0)
@@ -189,6 +232,11 @@ internal object SpacesScaleMeasurement {
                 ?.let(watchedReply::set)
             "checkpoint" -> anchorProbe?.takeIf { it.view === view }?.let { it.checkpoint = true; view.invalidate() }
             "stop" -> stopAnchorProbe(view)
+            "start-frame-census" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                check(frameCensus == null)
+                frameCensus = FrameCensus(window)
+            }
+            "stop-frame-census" -> stopFrameCensus(window, report = true)
         }
         return true
     }

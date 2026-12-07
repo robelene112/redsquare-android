@@ -216,8 +216,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (BuildConfig.SPACES_SCALE_FIXTURE)
+        if (BuildConfig.SPACES_SCALE_FIXTURE) {
             nl.davidengelen.redsquare.spaces.SpacesScaleMeasurement.stopAnchorProbe(window.decorView)
+            nl.davidengelen.redsquare.spaces.SpacesScaleMeasurement.stopFrameCensus(window)
+        }
         walletExports?.cancel()
         walletExports = null
         walletImports?.cancel()
