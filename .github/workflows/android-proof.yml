@@ -61,8 +61,35 @@ jobs:
           query = Path(sys.argv[1]) / 'perfetto-validation.sql'
           original = query.read_text()
           last = ') AS BLOB)) AS result'
-          assert original.count(last) == 1
+          result_start = 'SELECT hex(CAST(json_object('
+          assert original.count(last) == 1 and original.count(result_start) == 1
+          warm_frames = '''
+            , warm_frames AS MATERIALIZED (
+                SELECT s.name AS stage, f.*, a.jank_type, a.present_type, a.on_time_finish,
+                  max(f.dur,f.ts+f.dur-coalesce(f.expected,f.ts)) AS measured
+                FROM stages s JOIN json_each(s.known_tokens) k
+                JOIN frames f ON f.surface_frame_token=k.value AND f.ts <= s.end_ns AND f.ts+f.dur >= s.start_ns
+                JOIN actual_frame_timeline_slice a ON a.upid=f.upid AND a.surface_frame_token=f.surface_frame_token
+                  AND a.ts=f.ts AND a.dur=f.dur AND a.layer_name=f.layer_name
+                WHERE s.name GLOB 'warm-[1-5]-swipe-[1-4]'
+            )
+          '''
           extra = '''
+            , 'warmFrameClasses', (SELECT json_group_array(json_object(
+                'count', rows, 'jankType', jank_type, 'presentType', present_type, 'onTimeFinish', on_time_finish))
+              FROM (SELECT count(*) AS rows,jank_type,present_type,on_time_finish FROM warm_frames
+                GROUP BY jank_type,present_type,on_time_finish ORDER BY rows DESC))
+            , 'slowestWarmFrames', (SELECT json_group_array(json_object(
+                'stage', w.stage, 'token', w.surface_frame_token, 'durationMs', w.measured/1e6,
+                'jankType', w.jank_type, 'presentType', w.present_type, 'onTimeFinish', w.on_time_finish,
+                'threadSlices', (SELECT json_group_array(json_object(
+                    'main', span.main, 'thread', span.thread, 'name', span.name, 'durationMs', span.dur/1e6))
+                  FROM (SELECT tr.is_main_thread AS main,tr.name AS thread,s.name,s.dur
+                    FROM slice s JOIN thread_track tt ON tt.id=s.track_id JOIN thread tr ON tr.utid=tt.utid
+                    WHERE tr.upid=w.upid AND (tr.is_main_thread=1 OR tr.name='RenderThread')
+                      AND s.ts<w.ts+w.dur AND s.ts+s.dur>coalesce(w.expected,w.ts)
+                      AND s.dur>6000000 ORDER BY s.dur DESC LIMIT 10) span)))
+              FROM (SELECT * FROM warm_frames ORDER BY measured DESC LIMIT 20) w)
             , 'heapMalformedProcesses', (SELECT json_group_array(json_object(
                 'upid', s.idx, 'pid', p.pid, 'name', p.name, 'isMeasuredApp', p.upid IN app,
                 'discardedSamples', s.value,
@@ -106,7 +133,7 @@ jobs:
               FROM (SELECT * FROM frames
                  ORDER BY max(dur,ts+dur-coalesce(expected,ts)) DESC LIMIT 5) f)
           '''
-          query.write_text(original.replace(last, extra + last))
+          query.write_text(original.replace(result_start, warm_frames + result_start).replace(last, extra + last))
           PYTHON
           TRACE_PROCESSOR="$(find "$TOOL_DIR" -type f -name trace_processor_shell -print -quit)"
           test -n "$TRACE_PROCESSOR"
@@ -124,6 +151,9 @@ jobs:
           native = json.loads(bytes.fromhex(row['result']))
           malformed = native.pop('heapMalformedProcesses')
           longest = native.pop('longestAppFrames')
+          warm = {'classes': native.pop('warmFrameClasses'), 'slowest': native.pop('slowestWarmFrames')}
+          assert warm['classes'] and len(warm['slowest']) == 20
+          Path('replay/warm-frame-diagnostics.json').write_text(json.dumps(warm, indent=2) + '\n')
           Path('replay/longest-app-frames.json').write_text(json.dumps(longest, indent=2) + '\n')
           Path('replay/malformed-heap-context.json').write_text(json.dumps(malformed, indent=2) + '\n')
           print('Malformed heap sample attribution:', json.dumps(malformed))
