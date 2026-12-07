@@ -6,6 +6,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
@@ -25,6 +26,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import nl.davidengelen.redsquare.registry.DirectoryNameStore
 import nl.davidengelen.redsquare.registry.IdentityNameOrigin
+import nl.davidengelen.redsquare.registry.NameDirectorySettings
 import nl.davidengelen.redsquare.registry.RegistryBrowserCache
 import nl.davidengelen.redsquare.registry.RegistryBrowserLabels
 import nl.davidengelen.redsquare.registry.RegistryLookup
@@ -321,6 +323,7 @@ class NameDirectoryRecoveryTest {
             archiveResponse = { error("A name directory must never receive content requests") })
         directory.withholdRegistryReply = withhold
         directory.start().use { server ->
+            lateinit var feed: ControlledFeedPeer
             val source = when {
                 selectedNode -> "selected"
                 rejectBatch -> "directory-rejected"
@@ -328,27 +331,55 @@ class NameDirectoryRecoveryTest {
             }
             withAppFrameFixture("$source-batch-recovery", "name-directory-recovery-evidence",
                 feedRows = (silentRows + responsiveRow).joinToString(prefix = "[", postfix = "]"),
-                configurePeer = { if (selectedNode) it.withholdRegistryReply = withhold },
+                configurePeer = { peer ->
+                    feed = peer
+                    if (selectedNode) peer.withholdRegistryReply = withhold
+                },
                 registryResponse = if (selectedNode) answer else { _ -> "{}" },
                 nameDirectoryPeerUrl = if (selectedNode) null else "ws://127.0.0.1:${server.port}/wsopen") {
-                ui.waitUntil(15_000) { ui.onNodeWithText("Later").isDisplayed() }
-                ui.onNodeWithText("Later").performClick()
-                ui.waitUntil(10_000) { initialBatchAt.get() > 0 }
-                ui.waitUntil(21_000) { individualReads.keys.containsAll(allAuthors) }
-                assertTrue("Both silent and responsive callbacks must be in flight without serial timeouts",
-                    allAuthors.all { individualReads.getValue(it) - initialBatchAt.get() < 21_000 })
-                val author = hasText(name) and hasContentDescription("View profile for $name")
-                ui.waitUntil(10_000) { ui.onAllNodes(author).fetchSemanticsNodes().isNotEmpty() }
-                ui.onNode(author).performScrollTo().assertIsDisplayed()
-                if (selectedNode) {
-                    val store = RegisteredNameStore(context, responsive, reference.get("registrar").asString)
-                    ui.waitUntil(10_000) { store.load()?.name?.publicKey == responsive }
-                    assertEquals(name, store.load()?.name?.identifier)
-                } else {
-                    assertTrue(directory.transactions.isEmpty())
-                    directory.assertHealthy()
+                withFailureCapture({
+                    fun observe(peer: ControlledFeedPeer) = JsonObject().apply {
+                        addProperty("connections", peer.connectionAttempts.get())
+                        addProperty("authenticated", peer.clientKeys.size)
+                        add("requests", JsonArray().apply {
+                            peer.registryQueries.forEach { query ->
+                                add(JsonObject().apply {
+                                    addProperty("request", query.get("request")?.asString)
+                                    val keys = query.getAsJsonArray("keys")?.map { it.asString }.orEmpty()
+                                    addProperty("silentAuthors", keys.count { it in silentKeys })
+                                    addProperty("responsiveAuthor", responsive in keys)
+                                    addProperty("totalAuthors", keys.size)
+                                })
+                            }
+                        })
+                    }
+                    val observations = JsonObject().apply {
+                        addProperty("separateDirectoryEnabled", NameDirectorySettings(context).enabled())
+                        add("feedPeer", observe(feed))
+                        add("directoryPeer", observe(directory))
+                    }
+                    File(context.cacheDir, "name-directory-recovery-evidence/$source-registry-requests.json")
+                        .writeText(observations.toString())
+                }) {
+                    ui.waitUntil(15_000) { ui.onNodeWithText("Later").isDisplayed() }
+                    ui.onNodeWithText("Later").performClick()
+                    ui.waitUntil(10_000) { initialBatchAt.get() > 0 }
+                    ui.waitUntil(21_000) { individualReads.keys.containsAll(allAuthors) }
+                    assertTrue("Both silent and responsive callbacks must be in flight without serial timeouts",
+                        allAuthors.all { individualReads.getValue(it) - initialBatchAt.get() < 21_000 })
+                    val author = hasText(name) and hasContentDescription("View profile for $name")
+                    ui.waitUntil(10_000) { ui.onAllNodes(author).fetchSemanticsNodes().isNotEmpty() }
+                    ui.onNode(author).performScrollTo().assertIsDisplayed()
+                    if (selectedNode) {
+                        val store = RegisteredNameStore(context, responsive, reference.get("registrar").asString)
+                        ui.waitUntil(10_000) { store.load()?.name?.publicKey == responsive }
+                        assertEquals(name, store.load()?.name?.identifier)
+                    } else {
+                        assertTrue(directory.transactions.isEmpty())
+                        directory.assertHealthy()
+                    }
+                    captureNativeScreen(File(context.cacheDir, "name-directory-recovery-evidence/$source-name-after-timeout.png"))
                 }
-                captureNativeScreen(File(context.cacheDir, "name-directory-recovery-evidence/$source-name-after-timeout.png"))
             }
         }
     }
