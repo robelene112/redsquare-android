@@ -16,6 +16,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -117,12 +118,15 @@ class NameDirectoryRecoveryTest {
         val second = SaitoWallet.create().publicKey
         val other = SaitoWallet.create().publicKey
         val snapshots = mutableListOf<RegistryBrowserLabels>()
+        val elapsed = AtomicLong()
+        val snapshotOverride = AtomicReference<String?>(null)
         val peerFixture = browserCachePeer(first to "CachedAlice@saito", second to "CachedBob@saito", other to "Other@saito",
+            cachedOverride = snapshotOverride::get,
             live = { JsonObject().apply { addProperty(first, "RefreshedAlice@saito") }.toString() })
         peerFixture.start().use { server ->
             SaitoPeer(SaitoWallet.create(), "ws://127.0.0.1:${server.port}/wsopen").use { peer ->
                 val lookup = RegistryLookup(peer, SaitoRegistry.REGISTRAR)
-                val cache = RegistryBrowserCache()
+                val cache = RegistryBrowserCache(elapsed::get)
                 withTimeout(6_000) {
                     val bothKnown = CompletableDeferred<Map<String, String>>()
                     val oneKnown = CompletableDeferred<Map<String, String>>()
@@ -143,8 +147,19 @@ class NameDirectoryRecoveryTest {
                     val refreshed = lookup.authorHints(listOf(first), cache)
                     assertEquals(mapOf(first to "RefreshedAlice@saito"), refreshed)
                 }
+                assertEquals(1, peerFixture.registryQueries.count { it.get("request").asString == "cached keys" })
+                snapshotOverride.set("""{"err":"no response"}""")
+                elapsed.addAndGet(5 * 60_000L + 1)
+                var retained: RegistryBrowserLabels? = null
+                val knownDuringOutage = lookup.authorHints(listOf(second), cache, onBrowser = { retained = it })
+                assertEquals(mapOf(second to "CachedBob@saito"), knownDuringOutage)
+                assertEquals(snapshots.first().checkedAt, retained?.checkedAt)
+
+                snapshotOverride.set("{}")
+                elapsed.addAndGet(15_001)
+                assertTrue(lookup.authorHints(listOf(second), cache).isEmpty())
             }
-            assertEquals(1, peerFixture.registryQueries.count { it.get("request").asString == "cached keys" })
+            assertEquals(3, peerFixture.registryQueries.count { it.get("request").asString == "cached keys" })
             assertTrue(peerFixture.transactions.isEmpty())
             peerFixture.assertHealthy()
         }
@@ -206,10 +221,11 @@ class NameDirectoryRecoveryTest {
             }
         }
 
-    private fun browserCachePeer(vararg entries: Pair<String, String>, live: () -> String = { "{}" }): ControlledFeedPeer {
+    private fun browserCachePeer(vararg entries: Pair<String, String>, cachedOverride: () -> String? = { null },
+        live: () -> String = { "{}" }): ControlledFeedPeer {
         return ControlledFeedPeer("[]", registryResponse = { request ->
             when (request.get("request").asString) {
-                "cached keys" -> JsonObject().apply {
+                "cached keys" -> cachedOverride() ?: JsonObject().apply {
                     addProperty("err", "no response")
                     entries.forEach { (key, name) -> addProperty(key, name) }
                 }.toString()

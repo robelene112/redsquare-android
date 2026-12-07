@@ -98,21 +98,21 @@ internal class RegistryLookup(private val peer: SaitoPeer, private val registrar
 internal data class RegistryBrowserLabels(val names: Map<String, String>, val checkedAt: Long)
 
 /** One display-label snapshot per active Registry provider. Only requested names leave this cache. */
-internal class RegistryBrowserCache {
+internal class RegistryBrowserCache(private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime) {
     private val lock = Mutex()
     private var cached = RegistryBrowserLabels(emptyMap(), 0)
     private var refreshAfter = 0L
 
     suspend fun labelsFor(publicKeys: Collection<String>, fetch: suspend () -> Map<String, String>): RegistryBrowserLabels {
         val snapshot = lock.withLock {
-            if (SystemClock.elapsedRealtime() >= refreshAfter) {
+            if (elapsedRealtime() >= refreshAfter) {
                 val latest = try { withTimeoutOrNull(5_000) { fetch() } }
                 catch (_: Exception) {
                     currentCoroutineContext().ensureActive()
                     null
                 }
                 cached = RegistryBrowserLabels(latest.orEmpty(), System.currentTimeMillis())
-                refreshAfter = SystemClock.elapsedRealtime() + if (cached.names.isEmpty()) 15_000 else 5 * 60_000
+                refreshAfter = elapsedRealtime() + if (cached.names.isEmpty()) 15_000 else 5 * 60_000
             }
             cached
         }
