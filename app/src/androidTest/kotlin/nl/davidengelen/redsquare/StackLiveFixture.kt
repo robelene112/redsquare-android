@@ -20,10 +20,9 @@ internal fun ComposeTestRule.switchStackModule(current: String, next: String, sc
                 fullyVisible()
             }.getOrDefault(false)
         }
-        target.performTouchInput { click() }
-    } else {
-        target.performClick()
     }
+    // TalkBack journeys leave touch exploration enabled while opening the module.
+    target.performClick()
     waitUntil(5_000) { onNodeWithContentDescription("Switch app: $next").isDisplayed() }
 }
 
