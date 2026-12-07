@@ -1,11 +1,18 @@
 package nl.davidengelen.redsquare
 
+import android.os.SystemClock
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeTestRule
 
 internal fun ComposeTestRule.switchStackModule(current: String, next: String, scrollTarget: Boolean = false) {
+    val deadline = SystemClock.elapsedRealtime() + 5_000
+    fun remaining() = (deadline - SystemClock.elapsedRealtime()).also {
+        check(it > 0) { "The active app selector and its menu must be reachable within five seconds" }
+    }
     revealAppNavigation()
-    onNodeWithContentDescription("Switch app: $current").performClick()
+    val selector = onNode(hasContentDescription("Switch app: $current") and hasClickAction() and isEnabled())
+    waitUntil(remaining()) { selector.isDisplayed() }
+    selector.assertIsEnabled().performClick()
     val target = onNode(hasText(next) and hasClickAction() and hasAnyAncestor(isPopup() or isDialog()))
     if (scrollTarget) {
         fun fullyVisible(): Boolean {
@@ -14,7 +21,7 @@ internal fun ComposeTestRule.switchStackModule(current: String, next: String, sc
             return row.boundsInRoot.width + 0.5f >= row.size.width &&
                 row.boundsInRoot.height + 0.5f >= row.size.height
         }
-        waitUntil(5_000) {
+        waitUntil(remaining()) {
             fullyVisible() || runCatching {
                 target.performScrollTo()
                 fullyVisible()
