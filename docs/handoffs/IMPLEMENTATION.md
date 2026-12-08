@@ -1,5 +1,31 @@
 # Implementation handoff
 
+## Spaces #147 · 2026-12-08
+
+The ordinary Android beta is **0.1.172**, built from `2283f4193`. The
+download page, update manifest and complete public APK were verified after
+publication. The established signing certificate and previous 0.1.142 rollback
+artifact remain available. Signed cold installs and upgrades from 0.1.139 and
+0.1.142 preserved existing work on Android 10 and 17. [Ordinary beta](https://davidengelen.nl/redsquare/)
+
+The complete native suites verified 928 test identities on Android 10 and 929 on
+Android 17. Both original workflow results report the known public Registry
+failure, which the owner explicitly excluded from the release decision. Chat,
+Wallet, the rest of the Social suite and their recovery checks completed. The
+test source differs from the signed product only in the two test observers.
+[Android 10](https://github.com/robelene112/redsquare-android/actions/runs/48147995479) ·
+[Android 17](https://github.com/robelene112/redsquare-android/actions/runs/48161693838)
+
+Spaces reuses antialiased icon rasters across routes and returns. The exact
+frozen scale run passed with 4.01% warm budget misses, a 647 ms maximum frame
+and 49 ms p95 reaction feedback. All seven geometry windows and 100 lifecycle
+cycles matched. An additional full run on the same product missed the warm
+target at 8.71%, with complete geometry and a 598 ms maximum frame. Repeat
+measurements on the same emulator showed substantial variation even with
+identical APK bytes. Physical-device performance remains unverified.
+[Frozen pass](https://github.com/robelene112/redsquare-android/actions/runs/48141614655) ·
+[Later measurement](https://github.com/robelene112/redsquare-android/actions/runs/48147761494)
+
 ## Spaces #147 beta status on 2026-11-29
 
 The complete Android 10 and Android 17 functional regressions passed for the
