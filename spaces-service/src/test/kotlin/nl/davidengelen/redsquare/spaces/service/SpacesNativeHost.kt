@@ -20,6 +20,7 @@ import nl.davidengelen.redsquare.spaces.SpaceClient
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.time.Clock
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -475,11 +476,18 @@ object SpacesNativeHost {
                         }
                         control.start()
                         try {
-                            Files.writeString(root.resolve("ready.json"), JsonObject().apply {
+                            val readiness = JsonObject().apply {
                                 addProperty("peerPort", socket.port); addProperty("controlPort", control.address.port)
                                 addProperty("service", service.publicKey); addProperty("guest", guest.publicKey)
                                 fileLibrary?.let { addProperty("providerPort", it.port) }
-                            }.toString())
+                            }
+                            val unpublished = Files.createTempFile(root, "ready-", ".tmp")
+                            try {
+                                Files.writeString(unpublished, readiness.toString())
+                                Files.move(unpublished, root.resolve("ready.json"), ATOMIC_MOVE)
+                            } finally {
+                                Files.deleteIfExists(unpublished)
+                            }
                             while (!stopping.get()) {
                                 check(System.nanoTime() - started < TimeUnit.MINUTES.toNanos(15)) { "Owned host lifetime exceeded" }
                                 lock.withLock {
