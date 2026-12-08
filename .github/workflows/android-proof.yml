@@ -142,7 +142,7 @@ jobs:
       SPACES_PRIVATE_MANAGEMENT_CASE: ${{ inputs.spaces_private_management_case || 'process' }}
     # The complete Android 10 Chat partition includes SDK provisioning and
     # retained native archives. Keep the individual deadlines in emulator-check.
-    timeout-minutes: ${{ (inputs.scope == 'full-android10' && matrix.partition == 'chat') && 150 || (inputs.scope == 'full' || startsWith(inputs.scope, 'full-') || inputs.spaces_scale_full) && 120 || 60 }}
+    timeout-minutes: ${{ ((inputs.scope == 'full-android10' || inputs.scope == 'full-android17') && matrix.partition == 'chat') && 150 || (inputs.scope == 'full' || startsWith(inputs.scope, 'full-') || inputs.spaces_scale_full) && 120 || 60 }}
     steps:
       - name: Require the module continuity observer before building
         if: startsWith(inputs.scope, 'candidate-update') && contains(fromJSON('["131","139","142"]'), inputs.candidate_reference_version)

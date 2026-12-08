@@ -1679,8 +1679,9 @@ original logs and every application assertion and deadline.
    those gates having run in the initial dispatch. This bounded assembly is not
    the failed-observer tail exception and cannot waive any application failure.
    Full-suite jobs use a 120-minute aggregate ceiling for split SDK partitions
-   and the combined `full` scope. The Android 10 Chat partition has 150 minutes
-   to allow for SDK provisioning and the final native evidence upload.
+   and the combined `full` scope. The Android 10 and 17 Chat partitions have
+   150 minutes to allow for SDK provisioning and the final native evidence upload.
+   Android 17 Chat run48138092392 hit its former 120-minute job ceiling.
    Source and focused jobs retain 60 minutes.
    The expanded211-class catalog plus SDK/tool provisioning exhausted the old
    75-minute ceiling in M Android10 Chat run42232393578. GitHub cancelled that
