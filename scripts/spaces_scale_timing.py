@@ -218,8 +218,10 @@ app AS (
     (SELECT cast(substr(f.name, length('Choreographer#doFrame ') + 1) AS int)
       FROM ancestor_slice(m.id) f WHERE f.name GLOB 'Choreographer#doFrame [0-9]*' ORDER BY f.depth DESC LIMIT 1) AS token
   FROM anchor_windows w JOIN anchor_markers m ON m.name GLOB 'SpacesAnchor ' || w.ordinal || ' [0-9]*'
-  JOIN thread_track tt ON tt.id=m.track_id JOIN thread t ON t.utid=tt.utid JOIN process p ON p.upid=t.upid
-  WHERE p.name='nl.davidengelen.redsquare.performance' AND t.is_main_thread=1
+  JOIN thread_track tt ON tt.id=m.track_id JOIN thread t ON t.utid=tt.utid
+  -- A cold process may keep its pre-initialized trace name. Use the same
+  -- app surface and process identity already used to certify its frames.
+  WHERE t.upid IN app AND t.is_main_thread=1
 ), anchor_limits AS MATERIALIZED (
   SELECT w.*, b.upid, b.token AS first_token, e.token AS last_token
   FROM anchor_windows w LEFT JOIN anchor_marks b ON b.trial=w.trial AND b.serial=w.first_commit
