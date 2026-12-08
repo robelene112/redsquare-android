@@ -71,7 +71,9 @@ internal fun AppHeader(node: String?, owner: String?, module: AppModule, walletE
                             else MaterialTheme.typography.titleLarge,
                         softWrap = !narrowHeader, overflow = if (narrowHeader) TextOverflow.Ellipsis else TextOverflow.Clip)
                     Spacer(Modifier.width(if (narrowHeader) 4.dp else 8.dp))
-                    Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(if (narrowHeader) 16.dp else 18.dp))
+                    val chevron = if (module == AppModule.SPACES) rememberCachedStrokeIcon(R.drawable.ic_chevron_down)
+                        else painterResource(R.drawable.ic_chevron_down)
+                    Icon(chevron, null, Modifier.size(if (narrowHeader) 16.dp else 18.dp))
                 }
                 DesignSheet(appsOpen, stringResource(R.string.apps_title), { appsOpen = false }) { firstAction ->
                     Text(stringResource(R.string.apps_summary), style = MaterialTheme.typography.bodySmall,

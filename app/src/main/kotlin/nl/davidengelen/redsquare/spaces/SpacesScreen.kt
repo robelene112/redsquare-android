@@ -95,6 +95,7 @@ import nl.davidengelen.redsquare.ui.AppSpacing
 import nl.davidengelen.redsquare.ui.CompactWritingField
 import nl.davidengelen.redsquare.ui.DesignSheet
 import nl.davidengelen.redsquare.ui.FrameIconButton
+import nl.davidengelen.redsquare.ui.rememberCachedStrokeIcon
 import nl.davidengelen.redsquare.ui.keyboardOccupiesWindow
 import java.text.DateFormat
 import java.util.Date
@@ -185,7 +186,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
     val routeStates = rememberSaveableStateHolder()
     // Reuse the parsed vectors across lazy rows and channel changes.
     val messageIcons = rememberMessageRowIcons()
-    val sendIcon = rememberSpaceStrokePainter(R.drawable.ic_send)
+    val sendIcon = rememberCachedStrokeIcon(R.drawable.ic_send)
     val routeScope = "${account.ownerKey}/${account.backend.id}"
     val searchOpen = searchSpace != null && searchSpace == state.selected && !searchResultOpen
     var channelAccessRoute by rememberSaveable(account.ownerKey, account.backend.webUrl) { mutableStateOf<String?>(null) }
@@ -528,7 +529,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                 val jumpLatest = { latestBodyView = null; account.latestMessages() }
                 if (!compactTyping) Row(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.small,
                     vertical = if (compactReading) 4.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FrameIconButton(rememberSpaceStrokePainter(R.drawable.ic_back), stringResource(when {
+                    FrameIconButton(rememberCachedStrokeIcon(R.drawable.ic_back), stringResource(when {
                         activityReturn -> R.string.spaces_activity_back
                         searchResultOpen -> R.string.spaces_search_back
                         else -> R.string.spaces_back
@@ -546,7 +547,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                     maxLines = if (compactReading) 1 else 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = if (compactReading) 1 else 2, overflow = TextOverflow.Ellipsis)
                             }
-                            Icon(rememberSpaceStrokePainter(R.drawable.ic_chevron_down), null, Modifier.size(20.dp))
+                            Icon(rememberCachedStrokeIcon(R.drawable.ic_chevron_down), null, Modifier.size(20.dp))
                         }
                     }
                     inlineThreadParent?.let { parent ->
@@ -557,7 +558,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                         LatestMessagesButton(state.hasLater, compact = true, jumpLatest, Modifier.padding(start = 8.dp))
                     if (!state.loadingChannel && state.pinStatus?.supported == true && channel?.profile?.kind in setOf(SpaceChannelKind.CHAT, SpaceChannelKind.ANNOUNCEMENT))
                         FrameIconButton(messageIcons.pin, stringResource(R.string.spaces_pinned_messages)) { focusManager.clearFocus(); keyboardController?.hide(); pinsRoute = pinConversationRoute }
-                    FrameIconButton(rememberSpaceStrokePainter(R.drawable.ic_info), stringResource(R.string.spaces_information), enabled = !state.destinationReadDenied) { focusManager.clearFocus(); keyboardController?.hide(); informationOpen = true }
+                    FrameIconButton(rememberCachedStrokeIcon(R.drawable.ic_info), stringResource(R.string.spaces_information), enabled = !state.destinationReadDenied) { focusManager.clearFocus(); keyboardController?.hide(); informationOpen = true }
                 }
                 if (!compactTyping) Column(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     AvailabilityNotice(state.availability, refreshing, account::refresh)
@@ -1434,10 +1435,10 @@ private class MessageRowTextStyles(val author: TextStyle, val time: TextStyle, p
 private class MessageRowIcons(val actions: Painter, val reaction: Painter, val reply: Painter, val pin: Painter)
 
 @Composable private fun rememberMessageRowIcons(): MessageRowIcons {
-    val actions = rememberSpaceStrokePainter(R.drawable.ic_more)
-    val reaction = rememberSpaceStrokePainter(R.drawable.ic_reaction_add)
-    val reply = rememberSpaceStrokePainter(R.drawable.ic_chat)
-    val pin = rememberSpaceStrokePainter(R.drawable.ic_pin)
+    val actions = rememberCachedStrokeIcon(R.drawable.ic_more)
+    val reaction = rememberCachedStrokeIcon(R.drawable.ic_reaction_add)
+    val reply = rememberCachedStrokeIcon(R.drawable.ic_chat)
+    val pin = rememberCachedStrokeIcon(R.drawable.ic_pin)
     return remember(actions, reaction, reply, pin) { MessageRowIcons(actions, reaction, reply, pin) }
 }
 

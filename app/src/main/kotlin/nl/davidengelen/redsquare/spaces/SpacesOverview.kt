@@ -29,6 +29,7 @@ import kotlinx.coroutines.delay
 import nl.davidengelen.redsquare.R
 import nl.davidengelen.redsquare.registry.registeredIdentity
 import nl.davidengelen.redsquare.ui.AppSpacing
+import nl.davidengelen.redsquare.ui.rememberCachedStrokeIcon
 
 internal enum class SpacesTab { MY_SPACES, DISCOVER, ACTIVITY }
 
@@ -256,7 +257,7 @@ private fun SpaceActivityCard(group: SpaceActivityGroup, space: String?, enabled
                     Surface(shape = RoundedCornerShape(24.dp),
                         color = if (tab == target) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent) {
                         Box(Modifier.size(36.dp, 32.dp), contentAlignment = Alignment.Center) {
-                            Icon(painterResource(icon), null, Modifier.size(22.dp))
+                            Icon(rememberCachedStrokeIcon(icon), null, Modifier.size(22.dp))
                         }
                     }
                     Spacer(Modifier.width(4.dp))
@@ -267,7 +268,7 @@ private fun SpaceActivityCard(group: SpaceActivityGroup, space: String?, enabled
         }
     } else if (LocalDensity.current.fontScale <= 1.3f) NavigationBar {
         entries.forEach { (target, label, icon) -> NavigationBarItem(selected = tab == target, onClick = { onSelect(target) },
-            icon = { Icon(painterResource(icon), null, Modifier.size(24.dp)) }, label = { Text(stringResource(label), style = MaterialTheme.typography.labelSmall) }) }
+            icon = { Icon(rememberCachedStrokeIcon(icon), null, Modifier.size(24.dp)) }, label = { Text(stringResource(label), style = MaterialTheme.typography.labelSmall) }) }
     } else Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.fillMaxWidth()) {
             entries.forEach { (target, label, icon) ->
@@ -275,7 +276,7 @@ private fun SpaceActivityCard(group: SpaceActivityGroup, space: String?, enabled
                     .padding(horizontal = 4.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(shape = RoundedCornerShape(24.dp), color = if (tab == target) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent) {
-                        Box(Modifier.size(56.dp, 32.dp), contentAlignment = Alignment.Center) { Icon(painterResource(icon), null, Modifier.size(24.dp)) }
+                        Box(Modifier.size(56.dp, 32.dp), contentAlignment = Alignment.Center) { Icon(rememberCachedStrokeIcon(icon), null, Modifier.size(24.dp)) }
                     }
                     Box(Modifier.fillMaxWidth().heightIn(min = 64.dp), contentAlignment = Alignment.TopCenter) {
                         Text(stringResource(label), Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, maxLines = 2)
