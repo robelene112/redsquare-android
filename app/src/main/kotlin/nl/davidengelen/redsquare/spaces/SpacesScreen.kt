@@ -48,6 +48,8 @@ import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.testTag
@@ -1460,7 +1462,13 @@ private class MessageRowIcons(val actions: Painter, val reaction: Painter, val r
         } else bodyModifier
     } else bodyModifier
     var changeCancelTooLate by remember(message.change?.operationId) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().testTag("spaces-message"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(
+        Modifier.fillMaxWidth().testTag("spaces-message").graphicsLayer {
+            // Scroll moves the row as a unit. Retain its pixels while its content is unchanged.
+            compositingStrategy = CompositingStrategy.Offscreen
+        },
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         ProfileAvatar(message.author, Modifier.size(38.dp), observe = false, circular = true)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
