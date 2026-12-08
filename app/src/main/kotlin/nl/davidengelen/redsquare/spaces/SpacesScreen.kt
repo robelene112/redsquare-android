@@ -183,11 +183,9 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
     }
     var activityReturn by rememberSaveable(account.ownerKey, account.backend.webUrl) { mutableStateOf(false) }
     val routeStates = rememberSaveableStateHolder()
-    // Each VectorPainter owns a texture at its drawn size. Keep the fixed-size
-    // icons above the channel key so lazy rows and new channels reuse it.
+    // Reuse the parsed vectors across lazy rows and channel changes.
     val messageIcons = rememberMessageRowIcons()
-    val sendIcon = painterResource(R.drawable.ic_send)
-    val pinnedMessagesIcon = painterResource(R.drawable.ic_pin)
+    val sendIcon = rememberSpaceStrokePainter(R.drawable.ic_send)
     val routeScope = "${account.ownerKey}/${account.backend.id}"
     val searchOpen = searchSpace != null && searchSpace == state.selected && !searchResultOpen
     var channelAccessRoute by rememberSaveable(account.ownerKey, account.backend.webUrl) { mutableStateOf<String?>(null) }
@@ -530,7 +528,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                 val jumpLatest = { latestBodyView = null; account.latestMessages() }
                 if (!compactTyping) Row(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.small,
                     vertical = if (compactReading) 4.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FrameIconButton(R.drawable.ic_back, stringResource(when {
+                    FrameIconButton(rememberSpaceStrokePainter(R.drawable.ic_back), stringResource(when {
                         activityReturn -> R.string.spaces_activity_back
                         searchResultOpen -> R.string.spaces_search_back
                         else -> R.string.spaces_back
@@ -548,7 +546,7 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                                     maxLines = if (compactReading) 1 else 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = if (compactReading) 1 else 2, overflow = TextOverflow.Ellipsis)
                             }
-                            Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(20.dp))
+                            Icon(rememberSpaceStrokePainter(R.drawable.ic_chevron_down), null, Modifier.size(20.dp))
                         }
                     }
                     inlineThreadParent?.let { parent ->
@@ -558,8 +556,8 @@ internal fun SpacesScreen(account: SpacesAccount, modifier: Modifier = Modifier,
                     if (compactWideHeader && showLatest)
                         LatestMessagesButton(state.hasLater, compact = true, jumpLatest, Modifier.padding(start = 8.dp))
                     if (!state.loadingChannel && state.pinStatus?.supported == true && channel?.profile?.kind in setOf(SpaceChannelKind.CHAT, SpaceChannelKind.ANNOUNCEMENT))
-                        FrameIconButton(pinnedMessagesIcon, stringResource(R.string.spaces_pinned_messages)) { focusManager.clearFocus(); keyboardController?.hide(); pinsRoute = pinConversationRoute }
-                    FrameIconButton(R.drawable.ic_info, stringResource(R.string.spaces_information), enabled = !state.destinationReadDenied) { focusManager.clearFocus(); keyboardController?.hide(); informationOpen = true }
+                        FrameIconButton(messageIcons.pin, stringResource(R.string.spaces_pinned_messages)) { focusManager.clearFocus(); keyboardController?.hide(); pinsRoute = pinConversationRoute }
+                    FrameIconButton(rememberSpaceStrokePainter(R.drawable.ic_info), stringResource(R.string.spaces_information), enabled = !state.destinationReadDenied) { focusManager.clearFocus(); keyboardController?.hide(); informationOpen = true }
                 }
                 if (!compactTyping) Column(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     AvailabilityNotice(state.availability, refreshing, account::refresh)
@@ -1436,10 +1434,10 @@ private class MessageRowTextStyles(val author: TextStyle, val time: TextStyle, p
 private class MessageRowIcons(val actions: Painter, val reaction: Painter, val reply: Painter, val pin: Painter)
 
 @Composable private fun rememberMessageRowIcons(): MessageRowIcons {
-    val actions = painterResource(R.drawable.ic_more)
-    val reaction = painterResource(R.drawable.ic_reaction_add)
-    val reply = painterResource(R.drawable.ic_chat)
-    val pin = painterResource(R.drawable.ic_pin)
+    val actions = rememberSpaceStrokePainter(R.drawable.ic_more)
+    val reaction = rememberSpaceStrokePainter(R.drawable.ic_reaction_add)
+    val reply = rememberSpaceStrokePainter(R.drawable.ic_chat)
+    val pin = rememberSpaceStrokePainter(R.drawable.ic_pin)
     return remember(actions, reaction, reply, pin) { MessageRowIcons(actions, reaction, reply, pin) }
 }
 
