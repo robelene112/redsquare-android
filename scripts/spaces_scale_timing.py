@@ -213,7 +213,7 @@ app AS (
 ), anchor_markers AS MATERIALIZED (
   SELECT id,name,track_id FROM slice WHERE name GLOB 'SpacesAnchor [0-9]*'
 ), anchor_marks AS MATERIALIZED (
-  SELECT w.trial, p.upid, cast(substr(m.name, length('SpacesAnchor ' || w.ordinal || ' ') + 1) AS int) AS serial,
+  SELECT w.trial, t.upid, cast(substr(m.name, length('SpacesAnchor ' || w.ordinal || ' ') + 1) AS int) AS serial,
     -- RenderThread sends the original doFrame token with the surface buffer.
     (SELECT cast(substr(f.name, length('Choreographer#doFrame ') + 1) AS int)
       FROM ancestor_slice(m.id) f WHERE f.name GLOB 'Choreographer#doFrame [0-9]*' ORDER BY f.depth DESC LIMIT 1) AS token
